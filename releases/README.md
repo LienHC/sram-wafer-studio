@@ -1,11 +1,12 @@
 # Windows 桌面版
 
-[下載 SRAM Analysis Tool v1.8.12.zip](SRAM%20Analysis%20Tool%20v1.8.12.zip)
+[下載 SRAM Analysis Tool v1.8.13.zip](SRAM%20Analysis%20Tool%20v1.8.13.zip)
 
-v1.8.12 將 Wafer Measurement 整合到 LOT Database，支援一次匯入多份 ASC、依測試版本篩選 wafer 和 TNO Index，並將各版本 Test Flow 保存於 Lot_Data。詳見 [操作說明](../README.md#wafer-measurement-與-test-flow)。
+v1.8.13 將測試版本整合進 Lot 卡片。選擇 Lot 與測試版本後，Wafer 卡片只顯示片號。介面與操作說明統一使用 Lot。詳見 [操作說明](../README.md#lot-database)。
 
 保留版本：
 
+- [v1.8.12](SRAM%20Analysis%20Tool%20v1.8.12.zip)
 - [v1.8.11](SRAM%20Analysis%20Tool%20v1.8.11.zip)
 - [v1.8.10](SRAM%20Analysis%20Tool%20v1.8.10.zip)
 - [v1.8.9](SRAM%20Analysis%20Tool%20v1.8.9.zip)

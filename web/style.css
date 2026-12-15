@@ -317,9 +317,6 @@ text.chart-fbc-axis,.chart-fbc-tick{fill:#9c5821;stroke:none}
 #test-flow-panel>summary{padding:12px 15px;cursor:pointer;font-weight:650;font-size:13px}
 #test-flow-panel[open]>summary{border-bottom:1px solid var(--border)}
 #flow-version{width:99px}
-.lot-version-filter{margin:0 0 9px}
-.lot-wafer{display:grid;gap:4px;text-align:left}
-.lot-wafer span{white-space:nowrap}
 #lot-import-queue .import-footer label{margin-right:auto}
 
 #lot-import-queue>summary,.lot-import-results>summary{padding:12px 15px;cursor:pointer;font-size:13px;font-weight:650}

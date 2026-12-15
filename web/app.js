@@ -1,6 +1,6 @@
 
 const $ = id => document.getElementById(id);
-const labels = {import:'Import ASC',maps:'Wafer Maps',data:'Data Inspection',correlation:'W/R Correlation',batch:'Batch export',lot:'LOT Database',settings:'TNO Configuration'};
+const labels = {import:'Import ASC',maps:'Wafer Maps',data:'Data Inspection',correlation:'W/R Correlation',batch:'Batch export',lot:'Lot Database',settings:'TNO Configuration'};
 const layers = {fail:'Fail BLK Count',wr:'W/R quadrants',loss:'Fail BLK / Loss',cat:'Cat Wafer Map',repair:'BL=0 Failure Analysis',vmin:'Chip Vmin Map'};
 const tables = {audit:'Missing BLK Address',address:'Fail Address',fbc:'BLK_FBC_Comparison',vmin:'Chip Vmin'};
 const s = {page:'import', files:[], batch:[], measurement:[], config:{}, mode:'FBC0', wt:1, pattern:'', layer:'fail', selected:null, vminJudge:null, block:null, blocks:[], mapStage:'wafer', detailPattern:null, detailChart:'fbc', viewPage:0, dataReturn:{page:'import',top:0}, targetAddress:null, demo:null, report:null, busy:false, last:null, versions:0, gridVersion:0, detailVersion:0, distributionVersion:0, distribution:null, correlationVersion:0, correlationSelection:null, correlationData:null, correlationDetailVersion:0, correlationContext:null};
@@ -208,7 +208,7 @@ async function waitJob(kind) {
     setBusy(false);
     if (['lot-import','measurement'].includes(kind) && !result.error) {
       $('lot-import-queue').open=false;
-      if(s.page==='lot')await refreshLot(result.lot_import?.lot);
+      if(s.page==='lot')await refreshLot(result.lot_import);
     }
     if (kind === 'batch') put('batch-results',showPaths(result.output,result.warnings));
     if (['lot-import','measurement'].includes(kind) && (result.output.length||result.warnings.length)) {
@@ -261,11 +261,9 @@ function chooseTestFlow(version, refresh=true){
   renderMeasurementConfig();
 }
 async function viewTestFlowVersion(version) {
-  const filter=$('lot-version');
-  if(lotState.catalog&&Array.from(filter.options).some(option=>option.value===version)){
-    filter.value=version;
-    await changeLotVersion();
-  }
+  if(!lotState.active)return;
+  const card=lotState.lots.find(item=>item.lot===lotState.active.lot&&item.version===(version||'Unknown'));
+  if(card)await selectLot(card);
 }
 $('flow-choice').onchange=safe(async()=>{
   const version=$('flow-choice').value;
@@ -937,7 +935,7 @@ async function exportChartImage(source,label,legend,format) {
   const result=await api('save-chart',{format,content,filename,...scope});
   if(!result.cancelled){
     notice('Saved '+result.path);
-    if(scope.lot_key&&s.page==='lot'&&scope.lot_key===lotState.active)await selectLot(scope.lot_key);
+    if(s.page==='lot'&&sameLotCard({lot:scope.lot_key,version:scope.version},lotState.active))await selectLot(lotState.active);
   }
 }
 function chartExportActions(source,label,legend=()=>null) {
@@ -1614,7 +1612,7 @@ $('open-import').onclick=safe(async()=>{
 $('open-export').onclick=safe(()=>{
   if(!s.report)throw new Error('Import ASC files first.');
   const block=el('div',null,'modal-files');
-  block.append(el('p','Reports are saved automatically in Lot_Data under this LOT.'));
+  block.append(el('p','Reports are saved automatically in Lot_Data under this Lot.'));
   if (s.selected) block.append(el('p','The full Excel BLK matrix uses X'+selection().x+' Y'+selection().y+'.'));
   const modes={full:'Full Excel report (original layout)',address:'Fail Address Excel',fbc:'FBC Excel',cat:'Cat Map Excel',ppt:'Wafer Maps PowerPoint · 37 cm'};
   for(const [kind,label] of Object.entries(modes)){

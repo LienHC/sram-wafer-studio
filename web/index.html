@@ -19,7 +19,7 @@
     <button class="nav" data-page="data"><span>▤</span>Data Inspection</button>
     <button class="nav" data-page="correlation"><span>⋮</span>W/R Correlation</button>
     <button class="nav" data-page="batch"><span>⇉</span>Batch export</button>
-    <button class="nav" data-page="lot"><span>◫</span>LOT Database</button>
+    <button class="nav" data-page="lot"><span>◫</span>Lot Database</button>
     <button class="nav" data-page="settings"><span>⚙</span>TNO Configuration</button>
   </nav>
   <div class="aside-foot"><i></i> Local workspace</div>
@@ -121,12 +121,12 @@
   <div class="card import-card">
     <div class="import-head"><div><h2>ASC files</h2><p id="batch-count">No files selected</p></div><button id="pick-batch" class="secondary">Select ASC</button></div>
     <div id="batch-files" class="file-list"></div>
-    <div class="import-footer"><span id="batch-profile">Exports are saved in Lot_Data under each LOT’s Batch_Export folder.</span><button id="run-batch" class="primary">Start batch export →</button></div>
+    <div class="import-footer"><span id="batch-profile">Exports are saved in Lot_Data under each Lot’s Batch_Export folder.</span><button id="run-batch" class="primary">Start batch export →</button></div>
   </div>
   <div id="batch-results"></div>
 </section>
 <section class="page lot-page" id="page-lot" hidden>
-  <div class="heading"><h1>LOT Database</h1><p>Import ASC files and compare wafer measurements by test version.</p></div>
+  <div class="heading"><h1>Lot Database</h1><p>Import ASC files and compare wafer measurements by test version.</p></div>
   <section class="card lot-library">
     <div><h2>Data library</h2><p id="lot-location"></p></div>
     <div class="actions">
@@ -169,12 +169,11 @@
       <button id="measurement-paste" class="secondary" type="button">Replace TNO rows</button>
     </details>
   </details>
-  <p class="card empty" id="lot-empty">Import an ASC file to start your LOT library.</p>
+  <p class="card empty" id="lot-empty">Import an ASC file to start your Lot library.</p>
   <div id="lot-workspace" hidden>
-    <section class="card lot-picker" aria-label="LOT and wafers">
-      <div class="lot-cards" id="lot-cards" role="group" aria-label="LOT IDs"></div>
+    <section class="card lot-picker" aria-label="Lot and wafers">
+      <div class="lot-cards" id="lot-cards" role="group" aria-label="Lot IDs"></div>
       <div class="lot-wafer-scope" id="lot-scope" hidden>
-        <label class="lot-version-filter">Test version <select id="lot-version"></select></label>
         <div class="lot-wafer-head">
           <div><h2>Wafers</h2><span id="lot-wafer-count"></span></div>
           <button class="secondary" id="lot-all-wafers" type="button">Select all</button>

@@ -1,4 +1,4 @@
-"""Portable, local ASC archive and indexed LOT measurement distributions."""
+"""Portable, local ASC archive and indexed Lot measurement distributions."""
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from contextlib import closing, contextmanager
@@ -64,7 +64,7 @@ REPORT_SCHEMA = """CREATE TABLE reports (
 def lot_key(lot):
     key = lot.strip()[:6].upper()
     if not key:
-        raise ValueError("A LOT ID is required.")
+        raise ValueError("A Lot ID is required.")
     return key
 
 
@@ -95,7 +95,7 @@ class LotDatabase:
             app_id = db.execute("PRAGMA application_id").fetchone()[0]
             fresh = write and not (version or app_id) and not db.execute("SELECT 1 FROM sqlite_master").fetchone()
             if not fresh and (app_id != APP_ID or version not in (1, 2, SCHEMA_VERSION)):
-                raise ValueError(f"This Studio cannot open the LOT database format version {version}. "
+                raise ValueError(f"This Studio cannot open the Lot database format version {version}. "
                                  "Keep the original data folder and use a compatible Studio version.")
             if fresh:
                 db.execute(SOURCE_SCHEMA)
@@ -181,11 +181,11 @@ class LotDatabase:
             with self.connection(write=True) as db:
                 existing = db.execute("SELECT id,lot,version FROM sources WHERE sha256=?", (key,)).fetchone()
                 if existing:
-                    return {"lot": existing["lot"], "id": existing["id"], "version": existing["version"], "message": "ASC is already in the LOT database."}
+                    return {"lot": existing["lot"], "id": existing["id"], "version": existing["version"], "message": "ASC is already in the Lot database."}
                 same_stage = db.execute("SELECT filename FROM sources WHERE lot=? AND wafer=? AND step=? AND version=?",
                                         (meta.lot, meta.wafer, meta.step, meta.version)).fetchone()
                 if same_stage:
-                    raise ValueError(f"LOT {meta.lot} / wafer #{meta.wafer:02} / STEP {meta.step} already has "
+                    raise ValueError(f"Lot {meta.lot} / wafer #{meta.wafer:02} / STEP {meta.step} already has "
                                      f"{same_stage['filename']} for {meta.version}. Choose the existing source in the database.")
                 file_id = db.execute(
                     "INSERT INTO sources(sha256,filename,lot,wafer,step,wt,version,size) VALUES(?,?,?,?,?,?,?,?)",
@@ -265,20 +265,23 @@ class LotDatabase:
             return result
         with self.connection() as db:
             lots = defaultdict(lambda: {"files": 0, "wafers": set(), "outputs": 0})
-            for row in db.execute("SELECT lot, wafer, count(*) AS files FROM sources GROUP BY lot, wafer"):
-                detail = lots[lot_key(row["lot"])]
+            for row in db.execute("SELECT lot, wafer, version, count(*) AS files FROM sources GROUP BY lot, wafer, version"):
+                detail = lots[lot_key(row["lot"]), row["version"]]
                 detail["files"] += row["files"]
                 detail["wafers"].add(row["wafer"])
             schema = db.execute("PRAGMA user_version").fetchone()[0]
             has_reports = schema >= 2
+            version_col = "version" if schema >= 3 else "NULL AS version"
             result["versions"] = [row[0] for row in db.execute("SELECT DISTINCT version FROM sources ORDER BY version")]
             if has_reports:
-                for row in db.execute("SELECT lot_key, wafers FROM reports"):
-                    detail = lots[row["lot_key"]]
+                for row in db.execute(f"SELECT lot_key, wafers, {version_col} FROM reports"):
+                    detail = lots[row["lot_key"], row["version"]]
                     detail["wafers"].update(json.loads(row["wafers"]))
                     detail["outputs"] += 1
-            result["lots"] = [{"lot": prefix, "files": info["files"], "wafers": len(info["wafers"]),
-                               "outputs": info["outputs"]} for prefix, info in sorted(lots.items())]
+            order = sorted(lots, key=lambda pair: (pair[0], pair[1] is None, pair[1] or ""))
+            result["lots"] = [{"lot": prefix, "version": version, "files": lots[prefix, version]["files"],
+                               "wafers": len(lots[prefix, version]["wafers"]), "outputs": lots[prefix, version]["outputs"]}
+                              for prefix, version in order]
             if lot is not None or key is not None:
                 where, value = ("substr(upper(lot),1,6)=?", lot_key(key)) if key is not None else ("lot=?", lot)
                 result["sources"] = [dict(row) for row in db.execute(
@@ -291,7 +294,6 @@ class LotDatabase:
                 )]
                 label_source_wts(result["sources"])
                 if has_reports:
-                    version_col = "version" if schema >= 3 else "NULL AS version"
                     result["outputs"] = [
                         {**dict(row), "wafers": json.loads(row["wafers"]), "name": Path(row["path"]).name,
                          "function": OUTPUTS[row["kind"]]}

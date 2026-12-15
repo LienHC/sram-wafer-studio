@@ -128,6 +128,14 @@ class LotDatabaseTests(TestCase):
                 db.import_file(raw, lambda _: None)
             self.assertEqual(query(db,500,"CURRENT",version="EA")["stats"]["mean"],10)
             self.assertEqual(query(db,500,"CURRENT",version="EB")["stats"]["mean"],20)
+            path = db.output_folder("LOT900", "address") / "old.xlsx"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"legacy")
+            db.register_output("LOT900", "address", path, [7])
+            self.assertEqual(
+                [(card["lot"], card["version"], card["wafers"]) for card in db.catalog()["lots"]],
+                [("LOT900", "EA", 1), ("LOT900", "EB", 1), ("LOT900", None, 1)],
+            )
 
     def test_v2_index_migration_preserves_originals_and_report(self):
         with TemporaryDirectory() as location:

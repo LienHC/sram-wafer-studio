@@ -472,7 +472,7 @@ class DesktopAPI:
             library = LOT_DB.catalog(key=lot)
             available = {row["wafer"] for row in library["sources"] if not version or row["version"] == version}
             if not wafers or not set(wafers).issubset(available):
-                raise ValueError("Select wafers from the LOT database first.")
+                raise ValueError("Select wafers from the Lot database first.")
         else:
             with LOCK:
                 analysis = STATE["wafer"]
