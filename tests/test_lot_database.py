@@ -157,3 +157,27 @@ class LotDatabaseTests(TestCase):
             self.assertEqual(restored.read_bytes(),raw.read_bytes())
             with closing(sqlite3.connect(db.path)) as sql:
                 self.assertEqual(sql.execute("PRAGMA foreign_key_check").fetchall(),[])
+
+
+    def test_compare_lots_by_source_and_bin_on_common_edges(self):
+        with TemporaryDirectory() as location:
+            root = Path(location)
+            db = LotDatabase(root / "Lot_Data")
+            for key, wafer, step, start in (("FAX001", 1, 8540, 10), ("FAX002", 1, 10, 30), ("FAX002", 2, 10, 90)):
+                source = make_asc(root / f"{key}_{wafer}_WT1.asc",
+                                  "TNO=500\n" + "".join(f"X={i} Y=1 CURRENT={start+i} UA\n" for i in range(12)),
+                                  lot=key + "0T0", wafer=wafer, step=step)
+                db.import_file(source, lambda _: None)
+            catalog = db.catalog(keys=["FAX001", "FAX002"])
+            ids = [row["id"] for row in catalog["sources"] if row["wafer"] == 1]
+            data = db.analyze({"sources": ids, "tno": 500, "kind": "CURRENT"})
+            self.assertEqual(data["stats"]["n"], 24)
+            self.assertEqual([row["n"] for row in data["batches"]], [12, 12])
+            self.assertEqual([row["lot"] for row in data["batches"]], ["FAX001", "FAX002"])
+            self.assertEqual([row["median"] for row in data["groups"]], [15.5, 35.5])
+            columns = data["histogram"]["bins"]
+            for batch in data["batches"]:
+                bins = batch["histogram"]["bins"]
+                self.assertEqual([bin_["left"] for bin_ in bins], [bin_["left"] for bin_ in columns])
+                self.assertEqual(sum(bin_["count"] for bin_ in bins), 12)
+                self.assertEqual(batch["ecdf"][-1][1], 1)

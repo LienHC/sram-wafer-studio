@@ -327,3 +327,8 @@ text.chart-fbc-axis,.chart-fbc-tick{fill:#9c5821;stroke:none}
 .lot-chart-heading{padding:10px 15px 1px}
 .lot-chart-heading h3{margin:0;font-size:15px}
 .lot-chart-subtitle{margin:3px 0 0;color:var(--muted);font-size:13px}
+
+.lot-selection-actions{display:flex;flex-wrap:wrap;gap:9px}
+.lot-wafer-cards{display:grid;gap:7px}
+.lot-wafer-group{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:5px 0}
+.lot-wafer-group-name{min-width:147px;color:#385064;font-size:12px;font-weight:650}

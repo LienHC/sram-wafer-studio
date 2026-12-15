@@ -172,14 +172,21 @@
   <p class="card empty" id="lot-empty">Import an ASC file to start your Lot library.</p>
   <div id="lot-workspace" hidden>
     <section class="card lot-picker" aria-label="Lot and wafers">
+      <div class="lot-wafer-head">
+        <div><h2>Lots</h2></div>
+        <div class="lot-selection-actions">
+          <label>Click mode <select id="lot-select-mode"><option value="toggle">Toggle</option><option value="only">Only clicked card</option></select></label>
+          <button class="secondary" id="lot-all-lots" type="button">Select all Lots</button>
+        </div>
+      </div>
       <div class="lot-cards" id="lot-cards" role="group" aria-label="Lot IDs"></div>
       <div class="lot-wafer-scope" id="lot-scope" hidden>
         <div class="lot-wafer-head">
           <div><h2>Wafers</h2><span id="lot-wafer-count"></span></div>
-          <button class="secondary" id="lot-all-wafers" type="button">Select all</button>
+          <button class="secondary" id="lot-all-wafers" type="button">Select all wafers</button>
         </div>
         <div class="lot-wafer-cards" id="lot-wafer-cards" role="group" aria-label="Wafer IDs"></div>
-        <p class="lot-key-hint"><kbd>Alt</kbd> + click to exclude or restore a wafer. <kbd>Shift</kbd> + click to select only that wafer.</p>
+        <p class="lot-key-hint"><kbd>Alt</kbd> + click toggles a Lot or wafer. <kbd>Shift</kbd> + click keeps only the clicked Lot or wafer.</p>
       </div>
     </section>
     <div class="card toolbar lot-controls">

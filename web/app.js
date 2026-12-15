@@ -261,9 +261,17 @@ function chooseTestFlow(version, refresh=true){
   renderMeasurementConfig();
 }
 async function viewTestFlowVersion(version) {
-  if(!lotState.active)return;
-  const card=lotState.lots.find(item=>item.lot===lotState.active.lot&&item.version===(version||'Unknown'));
-  if(card)await selectLot(card);
+  if(!lotState.catalog)return;
+  const selected=selectedLotCards();
+  if(selected.length===1){
+    const card=lotState.lots.find(item=>item.lot===selected[0].lot&&item.version===(version||'Unknown'));
+    if(card){
+      lotState.selected=new Set([lotCardId(card.lot,card.version)]);
+      await loadLotSelection();
+      return;
+    }
+  }
+  await updateLotSeries();
 }
 $('flow-choice').onchange=safe(async()=>{
   const version=$('flow-choice').value;
@@ -934,8 +942,8 @@ async function exportChartImage(source,label,legend,format) {
   const scope=source.dataset.lotExport?JSON.parse(source.dataset.lotExport):{};
   const result=await api('save-chart',{format,content,filename,...scope});
   if(!result.cancelled){
-    notice('Saved '+result.path);
-    if(s.page==='lot'&&sameLotCard({lot:scope.lot_key,version:scope.version},lotState.active))await selectLot(lotState.active);
+    notice(result.paths?.length>1?'Saved comparison to '+result.paths.length+' Lot folders · '+result.path:'Saved '+result.path);
+    if(s.page==='lot'&&scope.lot_scopes)await loadLotSelection();
   }
 }
 function chartExportActions(source,label,legend=()=>null) {

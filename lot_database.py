@@ -240,14 +240,19 @@ class LotDatabase:
         return self.folder / lot_component(lot) / OUTPUTS[kind]
 
     def register_output(self, lot, kind, path, wafers, version=None):
-        path = Path(path).resolve()
-        relative = path.relative_to(self.output_folder(lot, kind).resolve())
-        if not relative.parts or not path.is_file():
-            raise ValueError("The output file is unavailable.")
-        stored = path.relative_to(self.folder.resolve()).as_posix()
+        self.register_outputs([(lot, kind, path, wafers, version)])
+
+    def register_outputs(self, outputs):
+        records = []
+        for lot, kind, path, wafers, version in outputs:
+            path = Path(path).resolve()
+            relative = path.relative_to(self.output_folder(lot, kind).resolve())
+            if not relative.parts or not path.is_file():
+                raise ValueError("The output file is unavailable.")
+            stored = path.relative_to(self.folder.resolve()).as_posix()
+            records.append((lot_key(lot), kind, stored, json.dumps(sorted(set(wafers))), version))
         with self.connection(write=True) as db:
-            db.execute("INSERT INTO reports(lot_key,kind,path,wafers,version) VALUES(?,?,?,?,?)",
-                       (lot_key(lot), kind, stored, json.dumps(sorted(set(wafers))), version))
+            db.executemany("INSERT INTO reports(lot_key,kind,path,wafers,version) VALUES(?,?,?,?,?)", records)
 
     def output_file(self, file_id):
         with self.connection() as db:
@@ -259,7 +264,7 @@ class LotDatabase:
             raise ValueError("This output is no longer at its saved location.")
         return path
 
-    def catalog(self, lot=None, *, key=None):
+    def catalog(self, lot=None, *, key=None, keys=None):
         result = {"folder": str(self.folder), "lots": [], "sources": [], "series": [], "outputs": [], "versions": []}
         if not self.path.is_file():
             return result
@@ -282,23 +287,27 @@ class LotDatabase:
             result["lots"] = [{"lot": prefix, "version": version, "files": lots[prefix, version]["files"],
                                "wafers": len(lots[prefix, version]["wafers"]), "outputs": lots[prefix, version]["outputs"]}
                               for prefix, version in order]
-            if lot is not None or key is not None:
-                where, value = ("substr(upper(lot),1,6)=?", lot_key(key)) if key is not None else ("lot=?", lot)
+            requested = [key] if key is not None else keys
+            if lot is not None or requested:
+                requested = list(dict.fromkeys(lot_key(item) for item in (requested or [lot])))
+                marks = ",".join("?" for _ in requested)
+                where = f"substr(upper(lot),1,6) IN ({marks})" if lot is None else "lot=?"
+                params = requested if lot is None else [lot]
                 result["sources"] = [dict(row) for row in db.execute(
                     "SELECT id,filename,lot,wafer,step,wt,version,size FROM sources WHERE " + where + " ORDER BY wafer,lot,step",
-                    (value,)
+                    params,
                 )]
                 result["series"] = [dict(row) for row in db.execute(
                     "SELECT series.source, tno, kind FROM series JOIN sources ON sources.id=series.source WHERE "
-                    + where + " ORDER BY tno,kind", (value,)
+                    + where + " ORDER BY tno,kind", params,
                 )]
                 label_source_wts(result["sources"])
                 if has_reports:
                     result["outputs"] = [
                         {**dict(row), "wafers": json.loads(row["wafers"]), "name": Path(row["path"]).name,
                          "function": OUTPUTS[row["kind"]]}
-                        for row in db.execute(f"SELECT id,kind,path,wafers,{version_col} FROM reports WHERE lot_key=? ORDER BY id DESC",
-                                              (lot_key(key if key is not None else lot),))
+                        for row in db.execute(f"SELECT id,lot_key,kind,path,wafers,{version_col} FROM reports "
+                                              f"WHERE lot_key IN ({marks}) ORDER BY id DESC", requested)
                     ]
         return result
 
@@ -332,8 +341,19 @@ class LotDatabase:
         if kind == "FBC by BLK" and blk is not None and not 0 <= blk < BLKS:
             raise ValueError("Choose a BLK between 0 and 255.")
         table, column = ("vectors", "data") if kind == "FBC by BLK" else ("readings", "value")
-        conditions = ["substr(upper(s.lot),1,6)=?" if key is not None else "s.lot=?", "d.tno=?"]
-        params = [lot_key(key) if key is not None else query["lot"], tno]
+        conditions = ["d.tno=?"]
+        params = [tno]
+        if "sources" in query:
+            if not isinstance(query["sources"], list):
+                raise ValueError("Choose sources for the Lot comparison.")
+            ids = sorted({int(value) for value in query["sources"]})
+            if not ids:
+                return distributions({}, {}, kind)
+            conditions.append("s.id IN (SELECT value FROM json_each(?))")
+            params.append(json.dumps(ids))
+        else:
+            conditions.append("substr(upper(s.lot),1,6)=?" if key is not None else "s.lot=?")
+            params.append(lot_key(key) if key is not None else query["lot"])
         if query.get("wafers") is not None:
             if not isinstance(query["wafers"], list) or not query["wafers"]:
                 return distributions({}, {}, kind)
@@ -376,7 +396,7 @@ def build_groups(rows, kind, blk):
         label = f"#{row['wafer']:02} · STEP {row['step']}"
         if row["wt"] is not None:
             label = f"#{row['wafer']:02} · WT{row['wt']} · STEP {row['step']}"
-        key = (row["lot"], row["wafer"], row["step"], label)
+        key = (row["lot"], row["version"], row["wafer"], row["step"], label)
         group = groups.setdefault(key, Counter())
         value = row["observation"]
         if kind == "FBC by BLK":
@@ -421,54 +441,79 @@ def describe(counts):
             "markers": outliers if len(outliers) <= 100 else outliers[:50] + outliers[-50:]}
 
 
-def histogram(counts, stats, kind):
+def histogram(counts, stats, kind, common=None):
     low, high, n = stats["min"], stats["max"], stats["n"]
-    if kind != "CURRENT" and len(counts) <= 24:
+    if common is not None and common["exact"]:
+        return {"bins": [{**bin_, "count": counts[bin_["x"]]} for bin_ in common["bins"]], "exact": True}
+    if common is None and (low == high or kind != "CURRENT" and len(counts) <= 24):
         return {"bins": [{"x": value, "count": count} for value, count in sorted(counts.items())], "exact": True}
-    if low == high:
-        return {"bins": [{"x": low, "count": n}], "exact": True}
-    span = high - low
-    width = 2 * (stats["q3"] - stats["q1"]) / n ** (1 / 3)
-    ideal = span / width if width else math.sqrt(n)
-    size = max(5, min(40, math.ceil(min(40, ideal))))
-    width = span / size
+    if common is not None:
+        edges = [bin_["left"] for bin_ in common["bins"]] + [common["bins"][-1]["right"]]
+        low, high = edges[0], edges[-1]
+    else:
+        width = 2 * (stats["q3"] - stats["q1"]) / n ** (1 / 3)
+        ideal = (high - low) / width if width else math.sqrt(n)
+        size = max(5, min(40, math.ceil(min(40, ideal))))
+        edges = [low + (high - low) * i / size for i in range(size)] + [high]
+    size = len(edges) - 1
     frequencies = [0] * size
     for value, count in counts.items():
-        frequencies[min(size - 1, int((value - low) / width))] += count
-    bins = [{"left": low + i * width, "right": low + (i + 1) * width, "count": count}
-            for i, count in enumerate(frequencies)]
+        frequencies[min(size - 1, bisect_right(edges, value) - 1)] += count
+    bins = [{"left": edges[i], "right": edges[i + 1], "count": count} for i, count in enumerate(frequencies)]
     curve = []
     if kind == "CURRENT" and n >= 8 and len(counts) >= 4 and stats["sd"] > 0:
+        width = (high - low) / size
         for i in range(121):
-            x = low + span * i / 120
+            x = low + (high - low) * i / 120
             z = (x - stats["mean"]) / stats["sd"]
             expected = math.exp(-0.5 * (z * z)) / math.sqrt(2 * math.pi) * (width / stats["sd"]) * n
             curve.append((x, expected))
     return {"bins": bins, "exact": False, "curve": curve}
 
 
-def distributions(groups, excluded, kind):
-    pooled = Counter()
-    boxes = []
-    multiple_lots = len({lot for lot, _, _, _ in groups}) > 1
-    for (lot, _, _, label), counts in sorted(groups.items(), key=lambda group: group[0][1:]):
-        if multiple_lots:
-            label = f"{lot} {label}"
-        if counts:
-            pooled.update(counts)
-            boxes.append({"label": label, **describe(counts)})
-    result = {"unit": UNITS[kind], "kind": kind, "excluded": dict(excluded), "groups": boxes}
-    if not pooled:
-        return result
-    stats = describe(pooled)
+def cumulative_distribution(counts, n):
     cumulative = 0
-    ecdf = []
-    ordered = sorted(pooled.items())
-    # Keep the ECDF payload compact; retained points use their exact cumulative probability.
+    points = []
+    ordered = sorted(counts.items())
+    # Retained points use their exact cumulative probability.
     stride = max(1, math.ceil(len(ordered) / 1400))
     for index, (value, count) in enumerate(ordered):
         cumulative += count
         if index % stride == 0 or index == len(ordered) - 1:
-            ecdf.append((value, cumulative / stats["n"]))
-    return {**result, "stats": stats, "histogram": histogram(pooled, stats, kind), "ecdf": ecdf,
-            "ecdf_reduced": stride > 1}
+            points.append((value, cumulative / n))
+    return {"ecdf": points, "ecdf_reduced": stride > 1}
+
+
+def distributions(groups, excluded, kind):
+    pooled = Counter()
+    by_lot = defaultdict(Counter)
+    boxes = []
+    identities = {(lot_key(lot), version) for (lot, version, _, _, _), counts in groups.items() if counts}
+    compare = len(identities) > 1
+    for (lot, version, _, _, label), counts in sorted(groups.items()):
+        if counts:
+            key = lot_key(lot)
+            pooled.update(counts)
+            if compare:
+                by_lot[key, version].update(counts)
+                label = f"{key} {label}"
+                if sum(other == key for other, _ in identities) > 1:
+                    label += f" · {version_label(version)}"
+            boxes.append({"lot": key, "version": version, "label": label, **describe(counts)})
+    result = {"unit": UNITS[kind], "kind": kind, "excluded": dict(excluded), "groups": boxes}
+    if not pooled:
+        return result
+    stats = describe(pooled)
+    bins = histogram(pooled, stats, kind)
+    batches = []
+    for (lot, version), counts in by_lot.items():
+        batch_stats = describe(counts)
+        batches.append({"lot": lot, "version": version, "n": batch_stats["n"],
+                        "histogram": histogram(counts, batch_stats, kind, common=bins),
+                        **cumulative_distribution(counts, batch_stats["n"])})
+    return {**result, "stats": stats, "histogram": bins, "batches": batches,
+            **cumulative_distribution(pooled, stats["n"])}
+
+
+def version_label(version):
+    return version if version == "Unknown" else f"Ver.{version}"

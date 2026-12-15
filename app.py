@@ -389,7 +389,7 @@ class DesktopAPI:
             if action == "pick":
                 return self._pick(data["kind"])
             if action == "lot-catalog":
-                return LOT_DB.catalog(data.get("lot"), key=data.get("key"))
+                return LOT_DB.catalog(data.get("lot"), key=data.get("key"), keys=data.get("keys"))
             if action == "lot-distribution":
                 return LOT_DB.analyze(data)
             if action == "lot-folder":
@@ -466,36 +466,53 @@ class DesktopAPI:
         payload = chart_image_bytes(data)
         format_name = data["format"]
         stem = Path(str(data.get("filename") or "Chart")).stem[:150]
-        version = data.get("version")
-        if data.get("lot_key"):
-            lot, wafers, kind = lot_key(data["lot_key"]), tuple(map(int, data["wafers"])), "lot-chart"
-            library = LOT_DB.catalog(key=lot)
-            available = {row["wafer"] for row in library["sources"] if not version or row["version"] == version}
-            if not wafers or not set(wafers).issubset(available):
-                raise ValueError("Select wafers from the Lot database first.")
+        scopes = data.get("lot_scopes")
+        if scopes is None and data.get("lot_key"):
+            scopes = [data]
+        if scopes:
+            targets = []
+            library = LOT_DB.catalog(keys=[scope["lot_key"] for scope in scopes])
+            available = defaultdict(set)
+            for row in library["sources"]:
+                available[lot_key(row["lot"]), row["version"]].add(row["wafer"])
+            for scope in scopes:
+                lot = lot_key(scope["lot_key"])
+                version = scope["version"]
+                wafers = set(map(int, scope["wafers"]))
+                if not wafers or not wafers.issubset(available[lot, version]):
+                    raise ValueError("Select wafers from the Lot database first.")
+                targets.append((lot, "lot-chart", wafers, version))
         else:
             with LOCK:
                 analysis = STATE["wafer"]
             if analysis is None:
                 raise ValueError("Run analysis before exporting a chart.")
             source = analysis.phases[0].source
-            lot, wafers, kind = source.lot, (source.wafer,), "chart"
-            version = report_version(analysis)
-        folder = LOT_DB.output_folder(lot, kind)
-        folder.mkdir(parents=True, exist_ok=True)
-        draft = None
+            targets = [(source.lot, "chart", (source.wafer,), report_version(analysis))]
+        written = []
         try:
-            with NamedTemporaryFile(dir=folder, prefix=".sram-chart-", delete=False) as stream:
-                draft = Path(stream.name)
-                stream.write(payload)
-            with LOCK:
-                path = output_path(folder, stem, format_name)
-                draft.replace(path)
-        finally:
-            if draft is not None:
-                draft.unlink(missing_ok=True)
-        LOT_DB.register_output(lot, kind, path, wafers, version)
-        return {"path": str(path), "cancelled": False}
+            for lot, kind, wafers, version in targets:
+                folder = LOT_DB.output_folder(lot, kind)
+                folder.mkdir(parents=True, exist_ok=True)
+                draft = None
+                try:
+                    with NamedTemporaryFile(dir=folder, prefix=".sram-chart-", delete=False) as stream:
+                        draft = Path(stream.name)
+                        stream.write(payload)
+                    with LOCK:
+                        path = output_path(folder, stem, format_name)
+                        draft.replace(path)
+                    written.append((lot, kind, path, wafers, version))
+                finally:
+                    if draft is not None:
+                        draft.unlink(missing_ok=True)
+            LOT_DB.register_outputs(written)
+        except Exception:
+            for _, _, path, _, _ in written:
+                path.unlink(missing_ok=True)
+            raise
+        paths = [str(row[2]) for row in written]
+        return {"path": paths[0], "paths": paths, "cancelled": False}
 
     def _pick(self, kind):
         from webview import FileDialog
