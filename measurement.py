@@ -14,7 +14,7 @@ import re
 import sqlite3
 from tempfile import TemporaryDirectory
 
-from engine import text_stream
+from engine import filename_wt, text_stream
 
 
 KINDS = ("CURRENT", "FBC", "VMIN")
@@ -243,16 +243,26 @@ def read_source(source, file_id, config, db, progress, file_label, *, sink=None)
 
 
 def assign_wt(sources):
-    steps = defaultdict(set)
+    lots = defaultdict(lambda: defaultdict(list))
     for source in sources:
-        steps[source.lot_key, source.wafer].add(source.rank)
-    ranks = {}
-    for key, values in steps.items():
-        if len(values) > 3:
-            raise ValueError(f"More than three distinct STEP values for LOT {key[0]}, wafer #{key[1]:02}.")
-        ranks[key] = {number: index for index, number in enumerate(sorted(values), 1)}
-    for source in sources:
-        source.wt = ranks[source.lot_key, source.wafer][source.rank]
+        lots[source.lot, source.wafer][source.rank].append(source)
+    for (lot, wafer), stages in lots.items():
+        if len(stages) > 3:
+            raise ValueError(f"More than three distinct STEP values for LOT {lot}, wafer #{wafer:02}.")
+        claims = {}
+        for stage, members in sorted(stages.items()):
+            labels = {label for item in members if (label := filename_wt(item.path)) is not None}
+            if labels:
+                if len(labels) > 1 or claims.keys() & labels:
+                    raise ValueError(f"Conflicting WT labels for LOT {lot}, wafer #{wafer:02}.")
+                claims[labels.pop()] = stage
+        available = iter(wt for wt in range(1, 4) if wt not in claims)
+        ranks = {stage: wt for wt, stage in claims.items()}
+        for stage, members in sorted(stages.items()):
+            if stage not in ranks:
+                ranks[stage] = next(available)
+            for source in members:
+                source.wt = ranks[stage]
 
 
 @dataclass
@@ -308,7 +318,7 @@ def _publish(parent, stem, workbook):
     return output
 
 
-def run_measurement(paths, destination, config, progress, include_plots=False):
+def run_measurement(paths, destination, config, progress, include_plots=False, version=None):
     from measurement_report import write_report
 
     if not isinstance(paths, list) or not paths or not all(isinstance(path, str) for path in paths):
@@ -334,13 +344,13 @@ def run_measurement(paths, destination, config, progress, include_plots=False):
             assign_wt(sources)
             lots = {}
             for idx, source in enumerate(sources, 1):
-                lots.setdefault(source.lot_key, LotData([], db)).sources.append((idx, source))
+                lots.setdefault(source.lot, LotData([], db)).sources.append((idx, source))
             pcs, skipped = write_report(output, lots, config, progress, include_plots)
-        max_wt = max(source.wt for source in sources)
-        wt = "WT1" if max_wt == 1 else f"WT1-WT{max_wt}"
+        wt = "-".join(f"WT{number}" for number in sorted({source.wt for source in sources}))
         lot = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", sources[0].lot_key)
         scope = f"_{len(lots)}lots" if len(lots) > 1 else ""
-        stem = f"{lot}_{wt}{scope}_{pcs}pcs_TNOdata_{date.today():%Y%m%d}"
+        test_ver = f"_Ver.{version}" if version and version != "Unknown" else ""
+        stem = f"{lot}_{wt}{scope}{test_ver}_{pcs}pcs_TNOdata_{date.today():%Y%m%d}"
         progress("Saving the combined measurement report")
         path = _publish(parent, stem, output)
     summary = f"1 report / {len(sources)} files / {count} source records / {skipped} skipped file-TNO pairs"

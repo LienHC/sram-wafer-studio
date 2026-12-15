@@ -15,10 +15,10 @@ import re
 import sqlite3
 
 from engine import BLKS, identity, read_asc
-from measurement import OVER_RANGE, Source, read_source
+from measurement import MeasurementConfig, OVER_RANGE, Source, read_source
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 APP_ID = 0x5352414D
 CHUNK_SIZE = 1024 * 1024
 VECTOR = Struct(f"<{BLKS}Q")
@@ -29,13 +29,13 @@ OUTPUTS = {
     "lot-chart": "LOT_Charts", "original": "Raw_ASC",
 }
 UNITS = {"CURRENT": "µA", "FBC": "bits / die", "VMIN": "V", "FBC by BLK": "bits / BLK"}
-SCHEMA = """
-CREATE TABLE sources (
+SOURCE_SCHEMA = """CREATE TABLE sources (
     id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE, filename TEXT NOT NULL,
     lot TEXT NOT NULL, wafer INTEGER NOT NULL, step INTEGER NOT NULL, wt INTEGER,
     version TEXT NOT NULL, size INTEGER NOT NULL,
-    UNIQUE (lot, wafer, step)
-);
+    UNIQUE (lot, wafer, step, version)
+)"""
+SCHEMA = """
 CREATE TABLE originals (
     source INTEGER REFERENCES sources, part INTEGER, data BLOB NOT NULL,
     PRIMARY KEY (source, part)
@@ -57,7 +57,7 @@ CREATE TABLE series (
 
 REPORT_SCHEMA = """CREATE TABLE reports (
     id INTEGER PRIMARY KEY, lot_key TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
-    wafers TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    wafers TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, version TEXT
 )"""
 
 
@@ -87,30 +87,72 @@ class LotDatabase:
         uri = self.path.resolve().as_uri() + ("?mode=rwc" if write else "?mode=rw")
         with closing(sqlite3.connect(uri, uri=True, timeout=15)) as db:
             db.row_factory = sqlite3.Row
-            db.execute("PRAGMA foreign_keys=ON")
+            rebuild = write and db.execute("PRAGMA user_version").fetchone()[0] in (1, 2)
+            db.execute("PRAGMA foreign_keys=" + ("OFF" if rebuild else "ON"))
             if write:
                 db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             app_id = db.execute("PRAGMA application_id").fetchone()[0]
-            if write and not (version or app_id) and not db.execute("SELECT 1 FROM sqlite_master").fetchone():
+            fresh = write and not (version or app_id) and not db.execute("SELECT 1 FROM sqlite_master").fetchone()
+            if not fresh and (app_id != APP_ID or version not in (1, 2, SCHEMA_VERSION)):
+                raise ValueError(f"This Studio cannot open the LOT database format version {version}. "
+                                 "Keep the original data folder and use a compatible Studio version.")
+            if fresh:
+                db.execute(SOURCE_SCHEMA)
                 for sql in SCHEMA.strip().split(";"):
                     if sql.strip():
                         db.execute(sql)
                 db.execute(REPORT_SCHEMA)
                 db.execute(f"PRAGMA application_id={APP_ID}")
+            elif write and version < SCHEMA_VERSION:
+                db.execute(SOURCE_SCHEMA.replace("sources (", "sources_v3 (", 1))
+                db.execute("INSERT INTO sources_v3 SELECT * FROM sources")
+                db.execute("DROP TABLE sources")
+                db.execute("ALTER TABLE sources_v3 RENAME TO sources")
+                if version == 1:
+                    db.execute(REPORT_SCHEMA)
+                else:
+                    db.execute("ALTER TABLE reports ADD COLUMN version TEXT")
+            if write and (fresh or rebuild):
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 db.commit()
+                db.execute("PRAGMA foreign_keys=ON")
                 db.execute("BEGIN IMMEDIATE")
-            elif write and app_id == APP_ID and version == 1:
-                db.execute(REPORT_SCHEMA)
-                db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-                db.commit()
-                db.execute("BEGIN IMMEDIATE")
-            elif app_id != APP_ID or version not in (1, SCHEMA_VERSION):
-                raise ValueError(f"This Studio cannot open the LOT database format version {version}. "
-                                 "Keep the original data folder and use a compatible Studio version.")
             with db:
                 yield db
+
+    def test_flows(self):
+        folder = self.folder / "Test Flow"
+        profiles = {}
+        for path in sorted(folder.glob("*/TNO.json")):
+            name = path.parent.name
+            if name == "Default":
+                version = ""
+            elif re.fullmatch(r"Ver\.[A-Z]{2}", name):
+                version = name[4:]
+            else:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+            profiles[version] = MeasurementConfig.create(data["rows"], data.get("wafer_order", ())).json()
+        return profiles
+
+    def save_test_flow(self, name, config):
+        version = re.sub(r"^VER[.\s]*", "", name.strip().upper())
+        if version and not re.fullmatch(r"[A-Z]{2}", version):
+            raise ValueError("Enter a two-letter test version, for example Ver.EA.")
+        folder = self.folder / "Test Flow" / (f"Ver.{version}" if version else "Default")
+        folder.mkdir(parents=True, exist_ok=True)
+        draft = None
+        try:
+            with NamedTemporaryFile(dir=folder, mode="w", encoding="utf-8", delete=False) as stream:
+                draft = Path(stream.name)
+                json.dump(config.json(), stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+            draft.replace(folder / "TNO.json")
+        finally:
+            if draft is not None:
+                draft.unlink(missing_ok=True)
+        return version
 
     def import_file(self, filename, progress):
         path = Path(filename)
@@ -137,14 +179,14 @@ class LotDatabase:
             if not 1 <= meta.wafer <= 25:
                 raise ValueError(f"{path.name}: WNO must be between 1 and 25.")
             with self.connection(write=True) as db:
-                existing = db.execute("SELECT id,lot FROM sources WHERE sha256=?", (key,)).fetchone()
+                existing = db.execute("SELECT id,lot,version FROM sources WHERE sha256=?", (key,)).fetchone()
                 if existing:
-                    return {"lot": existing["lot"], "id": existing["id"], "message": "ASC is already in the LOT database."}
-                same_stage = db.execute("SELECT filename FROM sources WHERE lot=? AND wafer=? AND step=?",
-                                        (meta.lot, meta.wafer, meta.step)).fetchone()
+                    return {"lot": existing["lot"], "id": existing["id"], "version": existing["version"], "message": "ASC is already in the LOT database."}
+                same_stage = db.execute("SELECT filename FROM sources WHERE lot=? AND wafer=? AND step=? AND version=?",
+                                        (meta.lot, meta.wafer, meta.step, meta.version)).fetchone()
                 if same_stage:
                     raise ValueError(f"LOT {meta.lot} / wafer #{meta.wafer:02} / STEP {meta.step} already has "
-                                     f"{same_stage['filename']}. Choose the existing source in the database.")
+                                     f"{same_stage['filename']} for {meta.version}. Choose the existing source in the database.")
                 file_id = db.execute(
                     "INSERT INTO sources(sha256,filename,lot,wafer,step,wt,version,size) VALUES(?,?,?,?,?,?,?,?)",
                     (key, path.name, meta.lot, meta.wafer, meta.step, meta.source_wt, meta.version, size),
@@ -154,7 +196,7 @@ class LotDatabase:
                 with snapshot.open("rb") as source:
                     for index, chunk in enumerate(iter(lambda: source.read(CHUNK_SIZE), b"")):
                         db.execute("INSERT INTO originals VALUES (?,?,?)", (file_id, index, gzip.compress(chunk, 4, mtime=0)))
-            return {"lot": meta.lot, "id": file_id,
+            return {"lot": meta.lot, "id": file_id, "version": meta.version,
                     "message": f"Saved {meta.lot}#{meta.wafer:02} · {count:,} measurement records or BLK vectors."}
 
     @staticmethod
@@ -197,15 +239,15 @@ class LotDatabase:
     def output_folder(self, lot, kind):
         return self.folder / lot_component(lot) / OUTPUTS[kind]
 
-    def register_output(self, lot, kind, path, wafers):
+    def register_output(self, lot, kind, path, wafers, version=None):
         path = Path(path).resolve()
         relative = path.relative_to(self.output_folder(lot, kind).resolve())
         if not relative.parts or not path.is_file():
             raise ValueError("The output file is unavailable.")
         stored = path.relative_to(self.folder.resolve()).as_posix()
         with self.connection(write=True) as db:
-            db.execute("INSERT INTO reports(lot_key,kind,path,wafers) VALUES(?,?,?,?)",
-                       (lot_key(lot), kind, stored, json.dumps(sorted(set(wafers)))))
+            db.execute("INSERT INTO reports(lot_key,kind,path,wafers,version) VALUES(?,?,?,?,?)",
+                       (lot_key(lot), kind, stored, json.dumps(sorted(set(wafers))), version))
 
     def output_file(self, file_id):
         with self.connection() as db:
@@ -218,7 +260,7 @@ class LotDatabase:
         return path
 
     def catalog(self, lot=None, *, key=None):
-        result = {"folder": str(self.folder), "lots": [], "sources": [], "series": [], "outputs": []}
+        result = {"folder": str(self.folder), "lots": [], "sources": [], "series": [], "outputs": [], "versions": []}
         if not self.path.is_file():
             return result
         with self.connection() as db:
@@ -227,7 +269,9 @@ class LotDatabase:
                 detail = lots[lot_key(row["lot"])]
                 detail["files"] += row["files"]
                 detail["wafers"].add(row["wafer"])
-            has_reports = db.execute("PRAGMA user_version").fetchone()[0] >= 2
+            schema = db.execute("PRAGMA user_version").fetchone()[0]
+            has_reports = schema >= 2
+            result["versions"] = [row[0] for row in db.execute("SELECT DISTINCT version FROM sources ORDER BY version")]
             if has_reports:
                 for row in db.execute("SELECT lot_key, wafers FROM reports"):
                     detail = lots[row["lot_key"]]
@@ -245,18 +289,20 @@ class LotDatabase:
                     "SELECT series.source, tno, kind FROM series JOIN sources ON sources.id=series.source WHERE "
                     + where + " ORDER BY tno,kind", (value,)
                 )]
+                label_source_wts(result["sources"])
                 if has_reports:
+                    version_col = "version" if schema >= 3 else "NULL AS version"
                     result["outputs"] = [
                         {**dict(row), "wafers": json.loads(row["wafers"]), "name": Path(row["path"]).name,
                          "function": OUTPUTS[row["kind"]]}
-                        for row in db.execute("SELECT id,kind,path,wafers FROM reports WHERE lot_key=? ORDER BY id DESC",
+                        for row in db.execute(f"SELECT id,kind,path,wafers,{version_col} FROM reports WHERE lot_key=? ORDER BY id DESC",
                                               (lot_key(key if key is not None else lot),))
                     ]
         return result
 
     def original_source(self, file_id):
         with self.connection() as db:
-            row = db.execute("SELECT lot,wafer,step,filename FROM sources WHERE id=?", (int(file_id),)).fetchone()
+            row = db.execute("SELECT lot,wafer,step,filename,version FROM sources WHERE id=?", (int(file_id),)).fetchone()
             if row is None:
                 raise ValueError("Choose an imported ASC source.")
             return dict(row)
@@ -294,7 +340,7 @@ class LotDatabase:
                 raise ValueError("Choose wafer IDs between 01 and 25.")
             conditions.append("s.wafer IN (" + ",".join("?" for _ in wafers) + ")")
             params.extend(wafers)
-        for field, value in (("wafer", wafer), ("step", step)):
+        for field, value in (("wafer", wafer), ("step", step), ("version", query.get("version") or None)):
             if value is not None:
                 conditions.append(f"s.{field}=?")
                 params.append(value)
@@ -307,6 +353,18 @@ class LotDatabase:
                               f"JOIN {table} d ON d.source=s.id WHERE {filters}", params)
             groups, excluded = build_groups(rows, kind, blk)
         return distributions(groups, excluded, kind)
+
+
+def label_source_wts(sources):
+    """Fill in missing WT labels when archive STEP order is unambiguous."""
+    groups = defaultdict(list)
+    for row in sources:
+        groups[row["lot"], row["wafer"], row["version"]].append(row)
+    for group in groups.values():
+        ordered = sorted(group, key=lambda row: row["step"])
+        if len(ordered) <= 3 and all(row["wt"] in (None, i) for i, row in enumerate(ordered, 1)):
+            for i, row in enumerate(ordered, 1):
+                row["wt"] = i
 
 
 def build_groups(rows, kind, blk):

@@ -92,3 +92,39 @@ class MeasurementTests(TestCase):
                 self.assertTrue(file.is_relative_to(db.folder / key / "Wafer_Measurement"))
                 self.assertEqual(item["wafers"], wafers)
                 self.assertEqual(len(db.catalog(key=key)["sources"]), len(wafers))
+
+
+    def test_versioned_flows_use_separate_tnos_and_archive_unconfigured_versions(self):
+        with TemporaryDirectory() as location:
+            root = Path(location)
+            db = LotDatabase(root / "Lot_Data")
+            state = {"wafer": None}
+            api = app.DesktopAPI()
+            for version, tno in (("EA", 500), ("EB", 501)):
+                with patch.object(app, "LOT_DB", db):
+                    saved = api.request("test-flow-save", {"version": f"Ver.{version}", "rows": [{"tno": tno}]})
+                self.assertEqual(saved["version"], version)
+                self.assertTrue((db.folder / "Test Flow" / f"Ver.{version}" / "TNO.json").is_file())
+            paths = []
+            for version, wafer in (("EA", 1), ("EB", 1), ("EC", 2)):
+                source = root / f"actual_{version}_WT2.asc"
+                source.write_text(f"LOT=FAX0010T0 WNO={wafer} STEP=8540\nProgram=X_VER_{version}\n"
+                                  "TNO=500 X=2 Y=3 CURRENT=12 UA\nTNO=501 X=2 Y=3 CURRENT=24 UA\n")
+                paths.append(str(source))
+            with patch.object(app,"STATE",state), patch.object(app,"LOT_DB",db):
+                app.run_job("measurement", {"paths": paths})
+            self.assertFalse(state["error"])
+            self.assertTrue(any("Ver.EC" in warning for warning in state["warnings"]))
+            detail = db.catalog(key="FAX001")
+            self.assertEqual([source["version"] for source in detail["sources"]], ["EA", "EB", "EC"])
+            self.assertEqual({row["version"] for row in detail["outputs"]}, {"EA", "EB"})
+            for row in detail["outputs"]:
+                path = db.output_file(row["id"])
+                self.assertIn("_WT2_Ver.", path.name)
+                with path.open("rb") as source:
+                    book = load_workbook(source, read_only=True)
+                    try:
+                        self.assertEqual(book["#01"]["D2"].value, 500 if row["version"] == "EA" else 501)
+                        self.assertIsNone(book["#01"]["E2"].value)
+                    finally:
+                        book.close()

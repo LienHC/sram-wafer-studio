@@ -55,44 +55,72 @@ def progress(message):
 
 
 def archive_sources(paths, warnings):
+    archived = []
     for path in paths:
         try:
-            LOT_DB.import_file(path, progress)
+            archived.append(LOT_DB.import_file(path, progress))
         except (OSError, ValueError, sqlite3.Error) as exc:
             warnings.append(f"ASC database · {Path(path).name} · {exc}")
+    return archived
+
+
+def measurement_paths(data):
+    supplied = data.get("paths") or [data.get("path")]
+    if not isinstance(supplied, list) or not all(isinstance(path, str) and path for path in supplied):
+        raise ValueError("Select one or more ASC files.")
+    return list(dict.fromkeys(Path(path).resolve() for path in supplied))
 
 
 def measurement_outputs(data, output, warnings):
-    config = MeasurementConfig.create(data["rows"], data.get("wafer_order", ()))
-    paths = list(dict.fromkeys(Path(path).resolve() for path in data["paths"]))
-    if not paths:
-        raise ValueError("Select at least one ASC file.")
-    lots = defaultdict(list)
+    flows = LOT_DB.test_flows()
+    fallback = flows.get("") or get_settings()["measurement"]
+    if "rows" in data:
+        fallback = data
+    groups = defaultdict(list)
+    paths = measurement_paths(data)
+    archived = archive_sources(paths, warnings)
     for path in paths:
-        source = identity(path)
-        lots[lot_key(source.lot)].append(source)
-    for key, sources in lots.items():
-        paths = [str(source.path) for source in sources]
-        archive_sources(paths, warnings)
+        try:
+            source = identity(path)
+        except (OSError, ValueError):
+            continue  # Already listed by the archive diagnostics.
+        groups[lot_key(source.lot), source.version].append(source)
+    for (key, version), sources in groups.items():
+        profile = fallback if version == "Unknown" else flows.get(version)
+        if profile is None:
+            warnings.append(f"{key} · Ver.{version} · Save this test flow before generating its measurement report.")
+            continue
+        config = MeasurementConfig.create(profile["rows"], profile.get("wafer_order", ()))
         folder = LOT_DB.output_folder(key, "measurement")
         folder.mkdir(parents=True, exist_ok=True)
-        path, _ = run_measurement(paths, folder, config, progress, include_plots=bool(data.get("include_plots")))
-        LOT_DB.register_output(key, "measurement", path, (source.wafer for source in sources))
-        output.append(str(path))
-    progress(f"Saved {len(output)} measurement report(s) in Lot_Data.")
+        try:
+            path, _ = run_measurement([str(source.path) for source in sources], folder, config, progress,
+                                      include_plots=bool(data.get("include_plots")), version=version)
+            LOT_DB.register_output(key, "measurement", path, (source.wafer for source in sources), version)
+            output.append(str(path))
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            warnings.append(f"{key} · {version} · {exc}")
+    progress(f"Archived {len(archived)} ASC file(s) · Saved {len(output)} measurement report(s).")
+    return archived
+
+
+def report_version(wafer):
+    versions = {phase.source.version for phase in wafer.phases}
+    return next(iter(versions)) if len(versions) == 1 else None
 
 
 def run_job(action, data):
     warnings, output = [], []
     wafer = None
     try:
-        if action == "lot-import":
-            result = LOT_DB.import_file(data["path"], progress)
+        if action in ("lot-import", "measurement"):
+            if action == "measurement":
+                archived = measurement_outputs(data, output, warnings)
+            else:
+                archived = archive_sources(measurement_paths(data), warnings)
+                progress(f"Archived {len(archived)} ASC file(s) in Lot_Data.")
             with LOCK:
-                STATE["lot_import"] = result
-                STATE["message"] = result["message"]
-        elif action == "measurement":
-            measurement_outputs(data, output, warnings)
+                STATE["lot_import"] = archived[0] if archived else None
         elif action == "reopen":
             wafer, warnings = read_existing(Path(data["path"]), progress)
             progress("Rechecking Excel Address and FBC data")
@@ -111,7 +139,7 @@ def run_job(action, data):
                 raise ValueError("Select an available Pattern.")
             progress(f"Exporting WT{wafer.wt_numbers[wt]} BLK {blk} · {pattern}")
             for path in save_pattern_report(wafer, folder, wt, chip, blk, pattern, data["kind"]):
-                LOT_DB.register_output(source.lot, "pattern", path, (source.wafer,))
+                LOT_DB.register_output(source.lot, "pattern", path, (source.wafer,), report_version(wafer))
                 output.append(str(path))
         elif action == "export":
             wafer = data["wafer"]
@@ -130,7 +158,7 @@ def run_job(action, data):
             folder = LOT_DB.output_folder(source.lot, kind)
             path = save_report(wafer, folder, kind, chip=chip,
                                monitor_chips=correlation_chips(data.get("chips"), wafer) if kind == "monitor" else None)
-            LOT_DB.register_output(source.lot, kind, path, (source.wafer,))
+            LOT_DB.register_output(source.lot, kind, path, (source.wafer,), report_version(wafer))
             output.append(str(path))
         else:
             full = action == "analyze"
@@ -167,7 +195,7 @@ def run_job(action, data):
                         folder = LOT_DB.output_folder(source.lot, "batch")
                         progress(f"Exporting {wafer.label}")
                         path = save_report(wafer, folder, "batch", batch_name(wafer))
-                        LOT_DB.register_output(source.lot, "batch", path, (source.wafer,))
+                        LOT_DB.register_output(source.lot, "batch", path, (source.wafer,), report_version(wafer))
                         output.append(str(path))
                     elif source_mode == "full":
                         progress("Computing Wafer Maps, Address audit and Chip Vmin")
@@ -375,11 +403,16 @@ class DesktopAPI:
                 return self._export_asc(data["id"])
             if action == "measurement-paste":
                 return paste_config(data["text"])
-            if action == "measurement-save":
+            if action == "test-flow-list":
+                flows = LOT_DB.test_flows()
+                with LOCK:
+                    default = flows.get("") or get_settings()["measurement"]
+                return {"flows": flows, "default": default}
+            if action == "test-flow-save":
                 config = MeasurementConfig.create(data["rows"], data.get("wafer_order", ()))
                 with LOCK:
-                    save_settings("measurement", config)
-                return config.json()
+                    version = LOT_DB.save_test_flow(data["version"], config)
+                return {"version": version, "config": config.json()}
             if action == "measurement-open":
                 path = Path(data["path"])
                 with LOCK:
@@ -426,17 +459,18 @@ class DesktopAPI:
         stem = f"{lot_key(lot)}#{wafer:02}_STEP{step}_{Path(source['filename']).stem}"
         path = output_path(folder, stem[:150], "asc")
         LOT_DB.export_original(file_id, path)
-        LOT_DB.register_output(lot, "original", path, (wafer,))
+        LOT_DB.register_output(lot, "original", path, (wafer,), source["version"])
         return {"path": str(path), "cancelled": False}
 
     def _save_chart(self, data):
         payload = chart_image_bytes(data)
         format_name = data["format"]
         stem = Path(str(data.get("filename") or "Chart")).stem[:150]
+        version = data.get("version")
         if data.get("lot_key"):
             lot, wafers, kind = lot_key(data["lot_key"]), tuple(map(int, data["wafers"])), "lot-chart"
             library = LOT_DB.catalog(key=lot)
-            available = {row["wafer"] for row in library["sources"]}
+            available = {row["wafer"] for row in library["sources"] if not version or row["version"] == version}
             if not wafers or not set(wafers).issubset(available):
                 raise ValueError("Select wafers from the LOT database first.")
         else:
@@ -446,6 +480,7 @@ class DesktopAPI:
                 raise ValueError("Run analysis before exporting a chart.")
             source = analysis.phases[0].source
             lot, wafers, kind = source.lot, (source.wafer,), "chart"
+            version = report_version(analysis)
         folder = LOT_DB.output_folder(lot, kind)
         folder.mkdir(parents=True, exist_ok=True)
         draft = None
@@ -459,14 +494,14 @@ class DesktopAPI:
         finally:
             if draft is not None:
                 draft.unlink(missing_ok=True)
-        LOT_DB.register_output(lot, kind, path, wafers)
+        LOT_DB.register_output(lot, kind, path, wafers, version)
         return {"path": str(path), "cancelled": False}
 
     def _pick(self, kind):
         from webview import FileDialog
 
         if kind in ("asc", "lot-asc"):
-            paths = self._window.create_file_dialog(FileDialog.OPEN, allow_multiple=kind == "asc",
+            paths = self._window.create_file_dialog(FileDialog.OPEN, allow_multiple=True,
                                                     file_types=("ASC Raw Data (*.asc)",))
         elif kind in ("settings", "report"):
             types = ("Excel / CSV (*.xlsx;*.xlsm;*.csv)",) if kind == "settings" else ("Excel (*.xlsx;*.xlsm)",)

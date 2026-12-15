@@ -3,7 +3,9 @@ const lotState = {catalog:null, context:'', result:null, chart:'box', request:0,
 const lotMetric = {CURRENT:'Current',FBC:'Fail Bit Count',VMIN:'Vmin','FBC by BLK':'FBC by BLK'};
 const lotNumber = value => Number(value).toLocaleString('en-US',{maximumSignificantDigits:5});
 const lotWafer = value => '#'+String(value).padStart(2,'0');
-const lotSeriesKey = ({tno,kind}) => JSON.stringify([tno,kind]);
+const testVersionLabel = value => value==='Unknown'?'Unknown version':'Ver.'+value;
+const lotSeriesKey = ({version,tno,kind}) => JSON.stringify([version,tno,kind]);
+const lotStageLabel = source => (source.wt==null?'STEP '+source.step:'WT'+source.wt)+' · '+testVersionLabel(source.version);
 
 function lotOptions(select, rows, selected) {
   select.replaceChildren(...rows.map(([value,label])=>{
@@ -20,7 +22,8 @@ async function refreshLot(preferred) {
   $('lot-empty').hidden=!!overview.lots.length;
   $('lot-workspace').hidden=!overview.lots.length;
   lotState.lots=overview.lots;
-  if(!overview.lots.length)return;
+  await loadTestFlows(overview.versions);
+  if(revision!==lotState.catalogRequest||!overview.lots.length)return;
   const key=preferred?.slice(0,6).toUpperCase();
   const active=[key,lotState.active].find(value=>overview.lots.some(item=>item.lot===value))||overview.lots[0].lot;
   await selectLot(active);
@@ -55,13 +58,20 @@ async function selectLot(lot) {
   const detail=await api('lot-catalog',{key:lot});
   if(revision!==lotState.catalogRequest)return;
   lotState.catalog=detail;
+  const versions=[...new Set([...detail.sources.map(row=>row.version),...detail.outputs.map(row=>row.version).filter(Boolean)])].sort();
+  lotOptions($('lot-version'),[['','All versions'],...versions.map(version=>[version,testVersionLabel(version)])],$('lot-version').value);
   $('lot-scope').hidden=false;
   await changeLotWafers();
 }
 
+function scopedLotRows(rows){
+  const version=$('lot-version').value;
+  return version?rows.filter(row=>row.version===version):rows;
+}
+
 function lotWafers(){
-  return [...new Set([...lotState.catalog.sources.map(row=>row.wafer),
-    ...lotState.catalog.outputs.flatMap(row=>row.wafers)])].sort((a,b)=>a-b);
+  return [...new Set([...scopedLotRows(lotState.catalog.sources).map(row=>row.wafer),
+    ...scopedLotRows(lotState.catalog.outputs).flatMap(row=>row.wafers)])].sort((a,b)=>a-b);
 }
 
 function selectedLotWafers(){
@@ -75,7 +85,13 @@ function paintWaferCards(){
   $('lot-scope').style.setProperty('--lot-hue',String(index*137.508%360));
   $('lot-wafer-count').textContent=chosen.length+' / '+wafers.length+' wafers selected';
   put('lot-wafer-cards',...wafers.map(wafer=>{
-    const button=el('button',lotWafer(wafer),'lot-wafer');
+    const button=el('button',null,'lot-wafer');
+    const stages=[...new Set(scopedLotRows(lotState.catalog.sources).filter(row=>row.wafer===wafer).map(lotStageLabel))];
+    if(stages.length){
+      stages.forEach(stage=>button.append(el('span',lotWafer(wafer)+' · '+stage)));
+    }else{
+      button.append(el('span',lotWafer(wafer)));
+    }
     button.dataset.wafer=wafer;
     button.setAttribute('aria-pressed',String(chosen.includes(wafer)));
     button.onclick=safe(async event=>{
@@ -94,11 +110,10 @@ function paintWaferCards(){
 
 function paintLotFiles(){
   const chosen=new Set(selectedLotWafers());
-  const sources=lotState.catalog.sources.filter(source=>chosen.has(source.wafer)).map(source=>{
+  const sources=scopedLotRows(lotState.catalog.sources).filter(source=>chosen.has(source.wafer)).map(source=>{
     const row=el('div',null,'lot-source-row'), identity=el('div');
     identity.append(el('strong',source.filename),el('small',[
-      source.lot,lotWafer(source.wafer),source.wt==null?'':'WT'+source.wt,'STEP '+source.step,
-      source.version==='Unknown'?'':'Ver '+source.version,lotNumber(source.size/1024)+' KiB'
+      source.lot,lotWafer(source.wafer),lotStageLabel(source),lotNumber(source.size/1024)+' KiB'
     ].filter(Boolean).join(' · ')));
     const button=el('button','Export original','quiet');
     button.onclick=safe(async()=>{
@@ -110,9 +125,10 @@ function paintLotFiles(){
     return row;
   });
   put('lot-sources',...(sources.length?sources:[el('p','No archived ASC for the selected wafers.','lot-chart-note')]));
-  const outputs=lotState.catalog.outputs.filter(report=>report.wafers.some(wafer=>chosen.has(wafer))).map(report=>{
+  const outputs=scopedLotRows(lotState.catalog.outputs).filter(report=>report.wafers.some(wafer=>chosen.has(wafer))).map(report=>{
     const row=el('div',null,'lot-source-row'), identity=el('div');
-    identity.append(el('strong',report.name),el('small',report.function.replaceAll('_',' ')+' · '+report.wafers.map(lotWafer).join(', ')));
+    identity.append(el('strong',report.name),el('small',[report.function.replaceAll('_',' '),
+      report.version?testVersionLabel(report.version):'',report.wafers.map(lotWafer).join(', ')].filter(Boolean).join(' · ')));
     const button=el('button','Open file','quiet');
     button.onclick=safe(()=>api('lot-output-open',{id:report.id}));
     row.append(identity,button);
@@ -123,30 +139,43 @@ function paintLotFiles(){
 
 function filteredLotSources() {
   const wafers=new Set(selectedLotWafers()),step=$('lot-step').value;
-  return lotState.catalog.sources.filter(row=>wafers.has(row.wafer)&&(!step||String(row.step)===step));
+  return scopedLotRows(lotState.catalog.sources).filter(row=>wafers.has(row.wafer)&&(!step||String(row.step)===step));
 }
 
 async function changeLotWafers() {
   paintWaferCards();
   paintLotFiles();
   const wafers=new Set(selectedLotWafers()),stages=new Map();
-  for(const source of lotState.catalog.sources) {
+  for(const source of scopedLotRows(lotState.catalog.sources)) {
     if(!wafers.has(source.wafer))continue;
     if(!stages.has(source.step))stages.set(source.step,new Set());
-    stages.get(source.step).add(source.wt);
+    stages.get(source.step).add(lotStageLabel(source));
   }
-  const choices=[...stages].sort(([a],[b])=>a-b).map(([step,labels])=>{
-    const wt=labels.size===1?[...labels][0]:null;
-    return [step,(wt==null?'':'WT'+wt+' · ')+'STEP '+step];
-  });
+  const choices=[...stages].sort(([a],[b])=>a-b).map(([step,labels])=>
+    [step,labels.size===1?[...labels][0]:'STEP '+step]);
   lotOptions($('lot-step'),[['','All stages'],...choices],$('lot-step').value);
   await updateLotSeries();
 }
 
 async function updateLotSeries() {
-  const sources=new Set(filteredLotSources().map(source=>source.id));
-  const series=new Map(lotState.catalog.series.filter(row=>sources.has(row.source)).map(row=>[lotSeriesKey(row),row]));
-  lotOptions($('lot-series'),[...series].map(([key,row])=>[key,'TNO '+row.tno+' · '+lotMetric[row.kind]]),$('lot-series').value);
+  const sources=new Map(filteredLotSources().map(source=>[source.id,source]));
+  const indexes=new Map();
+  for(const [version,config] of Object.entries(testFlowState.flows)){
+    indexes.set(version,new Map(config.rows.map((row,index)=>[row.tno,{index,name:row.name}])));
+  }
+  const list=lotState.catalog.series.flatMap(row=>{
+    const source=sources.get(row.source);
+    if(!source)return [];
+    const index=indexes.get(source.version==='Unknown'?'':source.version);
+    if(index&&!index.has(row.tno))return [];
+    return [{...row,version:source.version,entry:index?.get(row.tno)}];
+  });
+  const series=new Map(list.map(row=>[lotSeriesKey(row),row]));
+  const choices=[...series].sort(([,a],[,b])=>a.version.localeCompare(b.version)||
+    (a.entry?.index??a.tno)-(b.entry?.index??b.tno));
+  lotOptions($('lot-series'),choices.map(([key,row])=>[key,[
+    $('lot-version').value?'':testVersionLabel(row.version),'TNO '+row.tno,row.entry?.name,lotMetric[row.kind]
+  ].filter(Boolean).join(' · ')]),$('lot-series').value);
   await loadLotDistribution();
 }
 
@@ -154,7 +183,7 @@ async function loadLotDistribution() {
   const revision=++lotState.request;
   const series=$('lot-series').value;
   lotState.result=null;
-  const [tno,kind]=series?JSON.parse(series):[null,null];
+  const [version,tno,kind]=series?JSON.parse(series):[null,null,null];
   $('lot-blk-label').hidden=kind!=='FBC by BLK';
   if(!series) {
     put('lot-result',el('p','This selection has no archived CURRENT, FCNTD, Vmin or FBC by BLK records.','card empty'));
@@ -162,14 +191,14 @@ async function loadLotDistribution() {
   }
   const key=lotState.active,wafers=selectedLotWafers(),step=$('lot-step').value;
   const blk=kind==='FBC by BLK'?$('lot-blk').value:'';
-  const scope=[key,wafers.length===lotWafers().length?'All wafers':wafers.map(lotWafer).join(', '),step?'STEP '+step:'All stages',
+  const scope=[key,testVersionLabel(version),wafers.length===lotWafers().length?'All wafers':wafers.map(lotWafer).join(', '),step?'STEP '+step:'All stages',
     'TNO '+tno,lotMetric[kind],kind==='FBC by BLK'?(blk?'BLK '+blk:'All blocks'):''].filter(Boolean).join(' · ');
   put('lot-result',el('p','Calculating distributions…','card empty'));
   try {
-    const result=await api('lot-distribution',{key,wafers,step,tno,kind,blk});
+    const result=await api('lot-distribution',{key,version,wafers,step,tno,kind,blk});
     if(revision!==lotState.request)return;
     lotState.context=scope;
-    lotState.chartScope={lot_key:key,wafers};
+    lotState.chartScope={lot_key:key,version,wafers:wafers.filter(wafer=>filteredLotSources().some(row=>row.version===version&&row.wafer===wafer))};
     lotState.result=result;
     renderLotResult();
   }catch(error){
@@ -345,7 +374,16 @@ $('lot-all-wafers').onclick=safe(async()=>{
 $('lot-step').onchange=safe(updateLotSeries);
 $('lot-series').onchange=$('lot-blk').onchange=safe(loadLotDistribution);
 $('lot-folder').onclick=safe(()=>api('lot-folder',{}));
+async function changeLotVersion(){
+  lotState.selection=null;
+  $('lot-step').value='';
+  await changeLotWafers();
+}
+$('lot-version').onchange=safe(changeLotVersion);
 $('lot-import').onclick=safe(async()=>{
   const result=await api('pick',{kind:'lot-asc'});
-  if(result.paths.length)await run('lot-import',{path:result.paths[0]});
+  if(!result.paths.length)return;
+  s.measurement=result.paths;
+  renderFiles('measurement');
+  $('lot-import-queue').open=true;
 });

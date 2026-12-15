@@ -19,7 +19,6 @@
     <button class="nav" data-page="data"><span>▤</span>Data Inspection</button>
     <button class="nav" data-page="correlation"><span>⋮</span>W/R Correlation</button>
     <button class="nav" data-page="batch"><span>⇉</span>Batch export</button>
-    <button class="nav" data-page="measurement"><span>▥</span>Wafer Measurement</button>
     <button class="nav" data-page="lot"><span>◫</span>LOT Database</button>
     <button class="nav" data-page="settings"><span>⚙</span>TNO Configuration</button>
   </nav>
@@ -126,27 +125,33 @@
   </div>
   <div id="batch-results"></div>
 </section>
-<section class="page" id="page-measurement" hidden>
-  <div class="heading"><h1>Wafer Measurement</h1><p>Measure current, FBC and Vmin across lots and wafers in one Excel report.</p></div>
-  <div class="card import-card">
-    <div class="import-head">
-      <div><h2>ASC files</h2><p id="measurement-count">No files selected</p></div>
-      <div class="actions">
-        <button id="measurement-demo" class="quiet" type="button">Load demo</button>
-        <button id="pick-measurement" class="secondary" type="button">Select ASC</button>
-      </div>
+<section class="page lot-page" id="page-lot" hidden>
+  <div class="heading"><h1>LOT Database</h1><p>Import ASC files and compare wafer measurements by test version.</p></div>
+  <section class="card lot-library">
+    <div><h2>Data library</h2><p id="lot-location"></p></div>
+    <div class="actions">
+      <button class="quiet" id="measurement-demo" type="button">Load demo</button>
+      <button class="quiet" id="lot-folder" type="button">Open data folder</button>
+      <button class="primary" id="lot-import" type="button">Import ASC</button>
     </div>
+  </section>
+  <details class="card" id="lot-import-queue" hidden>
+    <summary>ASC selection <span id="measurement-count">No files selected</span></summary>
     <div id="measurement-files" class="file-list"></div>
     <div class="import-footer">
-      <span>Reports are saved in Lot_Data under each LOT’s Wafer_Measurement folder.</span>
-      <button id="run-measurement" class="primary" type="button" disabled>Generate Excel report</button>
+      <label><input id="measurement-plots" type="checkbox"> Include box plots</label>
+      <button id="run-lot-archive" class="secondary" type="button" disabled>Archive only</button>
+      <button id="run-measurement" class="primary" type="button" disabled>Import &amp; generate reports</button>
     </div>
-  </div>
-  <section class="card measurement-config">
+  </details>
+  <div id="measurement-results"></div>
+  <details class="card measurement-config" id="test-flow-panel">
+    <summary>Test Flow · Measurement TNOs</summary>
     <div class="toolbar">
-      <h2>Measurement TNOs</h2>
+      <label>Load test flow <select id="flow-choice"></select></label>
+      <label>Test version <input id="flow-version" type="text" placeholder="Ver.EA" maxlength="8"></label>
       <button id="measurement-add" class="quiet" type="button">＋ Add row</button>
-      <button id="measurement-save" class="secondary" type="button">Save TNO settings</button>
+      <button id="measurement-save" class="secondary" type="button">Save test flow</button>
     </div>
     <div class="table-scroll measurement-table">
       <table class="config">
@@ -156,7 +161,6 @@
     </div>
     <div class="measurement-options">
       <label>Wafer order <input id="measurement-wafer-order" placeholder="#01, #03, #02" type="text"></label>
-      <label><input id="measurement-plots" type="checkbox"> Include box plots</label>
     </div>
     <details class="measurement-paste">
       <summary>Paste from Excel</summary>
@@ -164,23 +168,13 @@
       <textarea id="measurement-clipboard" rows="4" spellcheck="false" aria-label="Excel cells to paste" placeholder="Paste Excel cells here"></textarea>
       <button id="measurement-paste" class="secondary" type="button">Replace TNO rows</button>
     </details>
-  </section>
-  <div id="measurement-results"></div>
-</section>
-<section class="page lot-page" id="page-lot" hidden>
-  <div class="heading"><h1>LOT Database</h1><p>Import ASC once and compare measurements across wafers and test stages.</p></div>
-  <section class="card lot-library">
-    <div><h2>Data library</h2><p id="lot-location"></p></div>
-    <div class="actions">
-      <button class="quiet" id="lot-folder" type="button">Open data folder</button>
-      <button class="primary" id="lot-import" type="button">Import ASC</button>
-    </div>
-  </section>
+  </details>
   <p class="card empty" id="lot-empty">Import an ASC file to start your LOT library.</p>
   <div id="lot-workspace" hidden>
     <section class="card lot-picker" aria-label="LOT and wafers">
       <div class="lot-cards" id="lot-cards" role="group" aria-label="LOT IDs"></div>
       <div class="lot-wafer-scope" id="lot-scope" hidden>
+        <label class="lot-version-filter">Test version <select id="lot-version"></select></label>
         <div class="lot-wafer-head">
           <div><h2>Wafers</h2><span id="lot-wafer-count"></span></div>
           <button class="secondary" id="lot-all-wafers" type="button">Select all</button>
@@ -191,7 +185,7 @@
     </section>
     <div class="card toolbar lot-controls">
       <label>Stage <select id="lot-step"></select></label>
-      <label>Measurement <select id="lot-series"></select></label>
+      <label>TNO Index <select id="lot-series"></select></label>
       <label id="lot-blk-label" hidden>Block <select id="lot-blk"></select></label>
     </div>
     <div id="lot-result" aria-live="polite"></div>

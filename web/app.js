@@ -1,6 +1,6 @@
 
 const $ = id => document.getElementById(id);
-const labels = {import:'Import ASC',maps:'Wafer Maps',data:'Data Inspection',correlation:'W/R Correlation',batch:'Batch export',measurement:'Wafer Measurement',lot:'LOT Database',settings:'TNO Configuration'};
+const labels = {import:'Import ASC',maps:'Wafer Maps',data:'Data Inspection',correlation:'W/R Correlation',batch:'Batch export',lot:'LOT Database',settings:'TNO Configuration'};
 const layers = {fail:'Fail BLK Count',wr:'W/R quadrants',loss:'Fail BLK / Loss',cat:'Cat Wafer Map',repair:'BL=0 Failure Analysis',vmin:'Chip Vmin Map'};
 const tables = {audit:'Missing BLK Address',address:'Fail Address',fbc:'BLK_FBC_Comparison',vmin:'Chip Vmin'};
 const s = {page:'import', files:[], batch:[], measurement:[], config:{}, mode:'FBC0', wt:1, pattern:'', layer:'fail', selected:null, vminJudge:null, block:null, blocks:[], mapStage:'wafer', detailPattern:null, detailChart:'fbc', viewPage:0, dataReturn:{page:'import',top:0}, targetAddress:null, demo:null, report:null, busy:false, last:null, versions:0, gridVersion:0, detailVersion:0, distributionVersion:0, distribution:null, correlationVersion:0, correlationSelection:null, correlationData:null, correlationDetailVersion:0, correlationContext:null};
@@ -55,7 +55,7 @@ function navigate(page) {
     button.setAttribute('aria-current', selected ? 'page' : 'false');
   });
   $('breadcrumb').textContent = 'Workspace / ' + labels[page];
-  $('open-import').hidden = $('open-export').hidden = ['measurement','lot'].includes(page);
+  $('open-import').hidden = $('open-export').hidden = page === 'lot';
   if (page === 'lot') return refreshLot();
   if (page === 'maps' && s.report) return Promise.all([refreshMap(),refreshDistribution()]);
   if (page === 'data' && s.report) return refreshTable();
@@ -81,7 +81,10 @@ function renderFiles(profile='full') {
   const container = $(id);
   container.classList.toggle('empty', !list.length);
   $(count).textContent = list.length ? list.length + ' ASC files' : 'No files selected';
-  if (profile === 'measurement') $('run-measurement').disabled = s.busy || !list.length;
+  if (profile === 'measurement') {
+    $('lot-import-queue').hidden = !list.length;
+    $('run-measurement').disabled = $('run-lot-archive').disabled = s.busy || !list.length;
+  }
   if (!list.length) return put(id, el('span', 'Select one or more .asc files'));
   put(id, ...list.map((path, i) => {
     const row = el('div', null, 'file-row');
@@ -99,7 +102,7 @@ function modes() {
 }
 function setBusy(value) {
   s.busy = value;
-  for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config','pick-measurement','measurement-demo']) $(id).disabled = value;
+  for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config','measurement-demo']) $(id).disabled = value;
   document.querySelectorAll('[data-pattern-export],#correlation-export').forEach(button=>{button.disabled=value;});
   $('lot-import').disabled = value;
   for (const field of document.querySelectorAll('.measurement-config :is(input, select, button, textarea)')) field.disabled = value;
@@ -203,16 +206,21 @@ async function waitJob(kind) {
     notice(result.error || result.message, result.error ? 'failure' : result.working ? 'busy' : '');
     if (result.working) { await new Promise(resolve=>setTimeout(resolve,350)); continue; }
     setBusy(false);
-    if (kind === 'lot-import' && !result.error) await refreshLot(result.lot_import?.lot);
+    if (['lot-import','measurement'].includes(kind) && !result.error) {
+      $('lot-import-queue').open=false;
+      if(s.page==='lot')await refreshLot(result.lot_import?.lot);
+    }
     if (kind === 'batch') put('batch-results',showPaths(result.output,result.warnings));
-    if (kind === 'measurement' && result.output.length) {
+    if (['lot-import','measurement'].includes(kind) && (result.output.length||result.warnings.length)) {
       const block = showPaths(result.output,result.warnings);
       block.querySelectorAll('li').forEach((row,index)=>{
         const open = el('button','Open report','secondary');
         open.onclick = safe(()=>api('measurement-open',{path:result.output[index]}));
         row.append(open);
       });
-      put('measurement-results',block);
+      const details=el('details',null,'card lot-import-results');
+      details.append(el('summary','Import results · '+result.output.length+(result.output.length===1?' report':' reports')+' · '+result.warnings.length+(result.warnings.length===1?' diagnostic':' diagnostics')),block);
+      put('measurement-results',details);
     }
     if (['export','pattern-export'].includes(kind) && result.output.length) notice('Exported '+result.output.join('\n'));
     if (['analyze','reopen'].includes(kind) && !result.error && result.data) {
@@ -229,7 +237,41 @@ async function run(kind, data) {
 }
 $('pick-full').onclick = safe(()=>selectAsc());
 $('pick-batch').onclick = safe(()=>selectAsc('batch'));
-$('pick-measurement').onclick = safe(()=>selectAsc('measurement'));
+const testFlowState = {flows:{}, defaults:null, versions:[], edit:''};
+function renderFlowChoices() {
+  const known=[...new Set([...testFlowState.versions,...Object.keys(testFlowState.flows)])].filter(v=>v&&v!=='Unknown').sort();
+  lotOptions($('flow-choice'),[['','Default'],...known.map(version=>[version,
+    'Ver.'+version+(Object.hasOwn(testFlowState.flows,version)?'':' · New')])],testFlowState.edit);
+}
+async function loadTestFlows(versions){
+  testFlowState.versions=versions;
+  if(!testFlowState.defaults){
+    const profiles=await api('test-flow-list',{});
+    testFlowState.flows=profiles.flows;
+    testFlowState.defaults=profiles.default;
+    chooseTestFlow('', false);
+  }
+  renderFlowChoices();
+}
+function chooseTestFlow(version, refresh=true){
+  testFlowState.edit=version;
+  s.config.measurement=structuredClone(testFlowState.flows[version]||testFlowState.defaults);
+  $('flow-version').value=version?'Ver.'+version:'';
+  if(refresh)renderFlowChoices();
+  renderMeasurementConfig();
+}
+async function viewTestFlowVersion(version) {
+  const filter=$('lot-version');
+  if(lotState.catalog&&Array.from(filter.options).some(option=>option.value===version)){
+    filter.value=version;
+    await changeLotVersion();
+  }
+}
+$('flow-choice').onchange=safe(async()=>{
+  const version=$('flow-choice').value;
+  chooseTestFlow(version);
+  await viewTestFlowVersion(version);
+});
 function renderMeasurementConfig() {
   const config = s.config.measurement;
   $('measurement-wafer-order').value = config.wafer_order.map(number=>'#'+String(number).padStart(2,'0')).join(', ');
@@ -274,9 +316,13 @@ $('measurement-add').onclick = ()=>{
   $('measurement-rows').lastElementChild.querySelector('input').focus();
 };
 $('measurement-save').onclick = safe(async()=>{
-  s.config.measurement = await api('measurement-save',measurementSettings());
-  renderMeasurementConfig();
-  notice('Saved measurement TNO settings.');
+  const saved=await api('test-flow-save',{...measurementSettings(),version:$('flow-version').value});
+  testFlowState.flows[saved.version]=saved.config;
+  if(!saved.version)testFlowState.defaults=saved.config;
+  chooseTestFlow(saved.version);
+  notice('Saved '+(saved.version?'Ver.'+saved.version:'the default')+' test flow.');
+  if(saved.version)await viewTestFlowVersion(saved.version);
+  if(lotState.catalog)await updateLotSeries();
 });
 async function applyMeasurementPaste(text) {
   const result = await api('measurement-paste',{text});
@@ -301,11 +347,15 @@ $('measurement-demo').onclick = safe(async()=>{
   const demo = await api('measurement-demo', {});
   s.measurement = demo.paths;
   renderFiles('measurement');
+  $('lot-import-queue').open=true;
+});
+$('run-lot-archive').onclick = safe(()=>{
+  put('measurement-results');
+  return run('lot-import',{paths:s.measurement});
 });
 $('run-measurement').onclick = safe(()=>{
   put('measurement-results');
-  return run('measurement',{paths:s.measurement,
-    ...measurementSettings(),include_plots:$('measurement-plots').checked});
+  return run('measurement',{paths:s.measurement,include_plots:$('measurement-plots').checked});
 });
 $('demo').onclick = safe(async ()=>{
   const demo = await api('demo',{mode:s.mode}); s.files = demo.paths; s.demo = demo.config;

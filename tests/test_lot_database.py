@@ -115,3 +115,37 @@ class LotDatabaseTests(TestCase):
             shutil.copytree(db.folder, copied.folder)
             entry = copied.catalog(key="FAX001")["outputs"][0]
             self.assertEqual(copied.output_file(entry["id"]).read_bytes(), b"test report")
+
+
+    def test_archive_multiple_versions_for_same_wafer_and_step(self):
+        with TemporaryDirectory() as location:
+            root = Path(location)
+            db = LotDatabase(root / "Lot_Data")
+            for version, value in (("EA",10),("EB",20)):
+                raw = root / f"demo_{version}_WT1.asc"
+                raw.write_text(f"LOT=LOT900A WNO=01 STEP=1\nProgram=VER_{version}\n"
+                               f"TNO=500 X=1 Y=1 CURRENT={value} UA\n")
+                db.import_file(raw, lambda _: None)
+            self.assertEqual(query(db,500,"CURRENT",version="EA")["stats"]["mean"],10)
+            self.assertEqual(query(db,500,"CURRENT",version="EB")["stats"]["mean"],20)
+
+    def test_v2_index_migration_preserves_originals_and_report(self):
+        with TemporaryDirectory() as location:
+            root = Path(location)
+            db = LotDatabase(root / "Lot_Data")
+            raw = make_asc(root / "source.asc","TNO=500 X=1 Y=2 FCNTD=0\n")
+            entry = db.import_file(raw, lambda _: None)
+            path = db.output_folder("LOT900","address") / "report.xlsx"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"test workbook")
+            db.register_output("LOT900","address",path,[1])
+            with closing(sqlite3.connect(db.path)) as sql:
+                sql.executescript("ALTER TABLE reports DROP COLUMN version; PRAGMA user_version=2;")
+            self.assertIsNone(db.catalog(key="LOT900")["outputs"][0]["version"])
+            db.import_file(raw, lambda _: None)
+            self.assertTrue(db.output_file(db.catalog(key="LOT900")["outputs"][0]["id"]).exists())
+            restored = root / "saved.asc"
+            db.export_original(entry["id"], restored)
+            self.assertEqual(restored.read_bytes(),raw.read_bytes())
+            with closing(sqlite3.connect(db.path)) as sql:
+                self.assertEqual(sql.execute("PRAGMA foreign_key_check").fetchall(),[])

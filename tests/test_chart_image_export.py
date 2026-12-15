@@ -27,7 +27,7 @@ class TestChartImageExport(unittest.TestCase):
                 chart_image_bytes(data)
 
     def test_managed_save_registers_the_chart_and_avoids_overwrites(self):
-        wafer = SimpleNamespace(phases=[SimpleNamespace(source=SimpleNamespace(lot="FAX999XYZ", wafer=7))])
+        wafer = SimpleNamespace(phases=[SimpleNamespace(source=SimpleNamespace(lot="FAX999XYZ", wafer=7, version="EA"))])
         with tempfile.TemporaryDirectory() as folder:
             db = LotDatabase(Path(folder) / "Lot_Data")
             with patch("app.LOT_DB", db), patch("app.STATE", {"wafer": wafer}):
@@ -50,7 +50,7 @@ class TestChartImageExport(unittest.TestCase):
             temporary.assert_not_called()
 
     def test_write_failure_preserves_existing_file_and_cleans_temp(self):
-        wafer = SimpleNamespace(phases=[SimpleNamespace(source=SimpleNamespace(lot="FAX999XYZ", wafer=7))])
+        wafer = SimpleNamespace(phases=[SimpleNamespace(source=SimpleNamespace(lot="FAX999XYZ", wafer=7, version="EA"))])
         with tempfile.TemporaryDirectory() as folder:
             db = LotDatabase(Path(folder) / "Lot_Data")
             path = db.output_folder("FAX999", "chart") / "image.svg"

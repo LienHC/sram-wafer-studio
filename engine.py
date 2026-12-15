@@ -280,11 +280,14 @@ def identity(path: Path):
     version_pos = program.upper().find("VER_")
     version = program[version_pos + 4:version_pos + 6]
     version = version.upper() if version_pos >= 0 and re.fullmatch(r"[A-Za-z]{2}", version) else "Unknown"
+    return Identity(path, lot, int(wafer), int(step[1]), version, filename_wt(path))
+
+
+def filename_wt(path):
     labels = re.findall(r"(?:^|[^a-z0-9])WT([123])(?=$|[^a-z0-9])", path.stem, re.I)
     if len(labels) > 1:
         raise ValueError(f"{path.name} has ambiguous WT labels.")
-    return Identity(path, lot, int(wafer), int(step[1]), version,
-                    int(labels[0]) if labels else None)
+    return int(labels[0]) if labels else None
 
 
 @dataclass
