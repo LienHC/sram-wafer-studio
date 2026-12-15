@@ -20,6 +20,7 @@
     <button class="nav" data-page="correlation"><span>⋮</span>W/R Correlation</button>
     <button class="nav" data-page="batch"><span>⇉</span>Batch export</button>
     <button class="nav" data-page="measurement"><span>▥</span>Wafer Measurement</button>
+    <button class="nav" data-page="lot"><span>◫</span>LOT Database</button>
     <button class="nav" data-page="settings"><span>⚙</span>TNO Configuration</button>
   </nav>
   <div class="aside-foot"><i></i> Local workspace</div>
@@ -166,6 +167,31 @@
     </details>
   </section>
   <div id="measurement-results"></div>
+</section>
+<section class="page lot-page" id="page-lot" hidden>
+  <div class="heading"><h1>LOT Database</h1><p>Import ASC once and compare measurements across wafers and test stages.</p></div>
+  <section class="card lot-library">
+    <div><h2>Data library</h2><p id="lot-location"></p></div>
+    <div class="actions">
+      <button class="quiet" id="lot-folder" type="button">Open data folder</button>
+      <button class="primary" id="lot-import" type="button">Import ASC</button>
+    </div>
+  </section>
+  <p class="card empty" id="lot-empty">Import an ASC file to start your LOT library.</p>
+  <div id="lot-workspace" hidden>
+    <div class="card toolbar lot-controls">
+      <label>LOT <select id="lot-key"></select></label>
+      <label>Wafer <select id="lot-wafer"></select></label>
+      <label>Stage <select id="lot-step"></select></label>
+      <label>Measurement <select id="lot-series"></select></label>
+      <label id="lot-blk-label" hidden>Block <select id="lot-blk"></select></label>
+    </div>
+    <div id="lot-result" aria-live="polite"></div>
+    <details class="card lot-source-list">
+      <summary>ASC sources</summary>
+      <div id="lot-sources"></div>
+    </details>
+  </div>
 </section>
 <section class="page" id="page-settings" hidden>
   <div class="heading"><h1>TNO Configuration</h1><p>Function row order determines Vmin and Pattern boundaries. Set Stop Sign on the last station of each Pattern.</p></div>

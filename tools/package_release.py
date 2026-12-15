@@ -19,10 +19,10 @@ def main():
     draft = destination.with_suffix(".zip.tmp")
     files = (
         "README.md", "VERSION", "Start SRAM Wafer Studio.cmd", "requirements.txt", "defaults.json",
-        "app.py", "engine.py", "exports.py", "pattern_reports.py", "workbook_results.py", "workbook_settings.py", "measurement.py", "measurement_report.py",
+        "app.py", "engine.py", "exports.py", "pattern_reports.py", "workbook_results.py", "workbook_settings.py", "measurement.py", "measurement_report.py", "lot_database.py",
         "examples/measurement/01.asc", "examples/measurement/01_step30.asc",
         "examples/measurement/25.asc", "examples/measurement/lotB.asc",
-        "web/app.js", "web/index.html", "web/style.css", "examples/sim128/Config_TNO.csv",
+        "web/app.js", "web/lot.js", "web/index.html", "web/style.css", "examples/sim128/Config_TNO.csv",
         "examples/sim128/SIM128_WT1.asc", "examples/sim128/SIM128_WT2.asc", "examples/sim128/SIM128_WT3.asc",
     )
     try:

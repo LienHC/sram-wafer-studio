@@ -22,7 +22,7 @@ MODES = tuple(f"FBC{i}" for i in range(11)) + ("FBC90%", TAIL_MODE)
 GROUPS = ("Read Fail", "Write Fail", "Write&Read Fail", "No monitor item Fail")
 MATCH_LABELS = ("Read only", "Write only", "Write & Read", "No monitor hit")
 TAG = re.compile(r"\b(TNO|X|Y)\s*=\s*([+-]?\d+)(?=\s|[,;]|$)", re.I)
-META = re.compile(r"\b(LOT|WNO|STEP|Program)[ \t]*=[ \t]*", re.I)
+META = re.compile(r"\b(LOTID|LOT|WNO|STEP|Program)[ \t]*=[ \t]*", re.I)
 FBC = re.compile(r"\bFBC\s+BY\s+BLK\s*=\s*", re.I)
 SPLIT = re.compile(r"[\s,;]+")
 CAT = re.compile(r"\bCATLST\s*:\s*([01]+)(?=\s|$)", re.I)
@@ -271,7 +271,7 @@ def identity(path: Path):
                 fields.setdefault(name, val)
             if (len(fields) == 4 and n >= 3) or n >= 128:
                 break
-    lot = fields.get("LOT", "")
+    lot = fields.get("LOTID") or fields.get("LOT", "")
     wafer = fields.get("WNO", "").lstrip("#")
     step = re.fullmatch(r"\D*(\d+)\D*", fields.get("STEP", ""))
     if not lot or not wafer.isdigit() or not step:
@@ -315,9 +315,11 @@ class Phase:
             self.issues.append(message)
 
 
-def read_asc(source, config, *, addresses=True, fbc=True, report=lambda _: None):
+def read_asc(source, config, *, addresses=True, fbc=True, report=lambda _: None, fbc_sink=None):
     phase = Phase(source)
-    selected = config.index
+    selected = config.index if config is not None else None
+    if addresses and selected is None:
+        raise ValueError("Fail Address parsing requires a TNO configuration.")
     pending = None
     record = []
     header = None
@@ -331,6 +333,9 @@ def read_asc(source, config, *, addresses=True, fbc=True, report=lambda _: None)
         chip, tno, start = pending
         if len(record) != BLKS:
             phase.diagnostic(f"Line {start}: TNO {tno} X{chip[0]} Y{chip[1]} has {len(record)} FBC columns; expected 256.")
+        elif fbc_sink is not None:
+            fbc_sink(chip, tno, start, record)
+            fbc_total += 1
         else:
             die = phase.chips[chip]
             if tno in die.fbc:
@@ -368,7 +373,7 @@ def read_asc(source, config, *, addresses=True, fbc=True, report=lambda _: None)
                 finish()
                 if tags.get("TNO") is None:
                     phase.diagnostic(f"Line {n}: FBC header has no TNO.")
-                elif tags["TNO"] in selected:
+                elif selected is None or tags["TNO"] in selected:
                     if chip is None:
                         phase.diagnostic(f"Line {n}: FBC for TNO {tags['TNO']} has no valid X/Y.")
                     else:
@@ -424,7 +429,7 @@ def read_asc(source, config, *, addresses=True, fbc=True, report=lambda _: None)
                 elif header in selected:
                     phase.invalid_addresses += 1
         finish()
-    if carry and header in selected:
+    if carry and selected is not None and header in selected:
         phase.invalid_addresses += 1
     return phase
 

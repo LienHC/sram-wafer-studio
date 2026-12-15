@@ -1,0 +1,92 @@
+from contextlib import closing
+from pathlib import Path
+import shutil
+import sqlite3
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from lot_database import LotDatabase
+
+
+def make_asc(path, data, *, lot="LOT900A", wafer=1, step=2):
+    text = f"LOTID={lot} WNO={wafer:02} STEP=WTT{step}\nPROGRAM=SIM_VER_EA\n" + data
+    path.write_bytes(text.encode("utf-8").replace(b"\n", b"\r\n"))
+    return path
+
+
+def query(db, tno, kind, **filters):
+    return db.analyze({"lot": "LOT900A", "tno": tno, "kind": kind, **filters})
+
+
+class LotDatabaseTests(TestCase):
+    def test_portable_archive_and_deduplication(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            db = LotDatabase(root / "old" / "Lot_Data")
+            original = make_asc(root / "sample_WT2.asc",
+                                "TNO=500 X=1 Y=2 CURRENT=0.012 MA\nX=1 Y=2 CURRENT=12 UA\n")
+            expected = original.read_bytes()
+            result = db.import_file(original, lambda _: None)
+            self.assertEqual(db.import_file(original, lambda _: None)["id"], result["id"])
+            original.unlink()
+            new_path = root / "new" / "Lot_Data"
+            shutil.copytree(db.folder, new_path)
+            copied = LotDatabase(new_path)
+            self.assertEqual(copied.catalog("LOT900A")["sources"][0]["wt"], 2)
+            self.assertEqual(copied.catalog("LOT900A")["sources"][0]["version"], "EA")
+            self.assertEqual(query(copied, 500, "CURRENT")["stats"]["n"], 1)
+            self.assertEqual(query(copied, 500, "CURRENT")["stats"]["median"], 12)
+            saved = root / "restored.asc"
+            copied.export_original(result["id"], saved)
+            self.assertEqual(saved.read_bytes(), expected)
+
+    def test_filters_normal_curve_and_stepwise_distributions(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            db = LotDatabase(root / "Lot_Data")
+            records = "TNO=500\n"
+            records += "".join(f"X={x} Y=2 CURRENT={value} UA\n" for x, value in enumerate(range(7, 17)))
+            vector = [0] * 256
+            vector[255] = 12
+            blocks = "TNO=350 DUT=9 X=1 Y=2 FBC BY BLK= " + " ".join(map(str, vector[:128]))
+            blocks += "\n" + " ".join(map(str, vector[128:])) + "\n"
+            first = make_asc(root / "wafer01_WT1.asc", records + blocks + "TNO=502 X=1 Y=2 VMIN=99.99\n"
+                             "X=2 Y=2 VMIN=580 mV\n")
+            second = make_asc(root / "wafer02_WT2.asc", "TNO=500 X=1 Y=2 CURRENT=100 UA\n", wafer=2, step=3)
+            db.import_file(first, lambda _: None)
+            db.import_file(second, lambda _: None)
+            current = query(db, 500, "CURRENT", wafer=1)
+            self.assertEqual(current["stats"]["median"], 11.5)
+            self.assertEqual(current["stats"]["n"], 10)
+            self.assertEqual(current["stats"]["q1"], 9.25)
+            self.assertAlmostEqual(current["stats"]["p95"], 15.55)
+            self.assertTrue(current["histogram"]["curve"])
+            self.assertEqual(current["ecdf"][-1], (16.0, 1.0))
+            self.assertEqual(query(db, 500, "CURRENT", step=3)["stats"]["n"], 1)
+            self.assertEqual(query(db, 500, "CURRENT")["stats"]["max"], 100)
+            volts = query(db, 502, "VMIN")
+            self.assertTrue(volts["histogram"]["exact"])
+            self.assertEqual(volts["excluded"], {"Pass code": 1})
+            self.assertEqual(volts["stats"]["min"], 0.58)
+            self.assertEqual(query(db, 350, "FBC by BLK")["stats"]["n"], 256)
+            self.assertEqual(query(db, 350, "FBC by BLK", blk=0)["stats"]["max"], 0)
+            self.assertEqual(query(db, 350, "FBC by BLK", blk=255)["stats"]["max"], 12)
+
+    def test_malformed_import_rollback_and_version_check(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            db = LotDatabase(root / "Lot_Data")
+            original = make_asc(root / "partial.asc", "TNO=500 X=1 Y=2 FBC BY BLK= 0 1\n")
+            with self.assertRaisesRegex(ValueError, "expected 256"):
+                db.import_file(original, lambda _: None)
+            self.assertEqual(db.catalog()["lots"], [])
+            good = make_asc(root / "valid.asc", "TNO=500 X=1 Y=2 FCNTD=0\n")
+            db.import_file(good, lambda _: None)
+            different = make_asc(root / "duplicate.asc", "TNO=500 X=1 Y=2 FCNTD=1\n")
+            with self.assertRaisesRegex(ValueError, "already has valid.asc"):
+                db.import_file(different, lambda _: None)
+            self.assertEqual(query(db, 500, "FBC")["stats"]["min"], 0)
+            with closing(sqlite3.connect(db.path)) as check:
+                check.execute("PRAGMA user_version=999")
+            with self.assertRaisesRegex(ValueError, "format version 999"):
+                db.catalog()

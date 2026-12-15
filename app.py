@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Lock, Thread
 import json
 import os
+import sqlite3
 import re
 import base64
 import binascii
@@ -22,10 +23,12 @@ from workbook_results import read_existing
 from exports import AUDIT_COLUMNS, MAPS, VMIN_COLUMNS, batch_name, compare_order, save_report, test_headers
 from pattern_reports import save_pattern_report
 from measurement import MeasurementConfig, paste_config, run_measurement
+from lot_database import LotDatabase
 
 HERE = Path(__file__).resolve().parent
 DEMO = HERE / "examples" / "sim128"
 MEASUREMENT_DEMO = HERE / "examples" / "measurement"
+LOT_DB = LotDatabase(HERE / "Lot_Data")
 SETTINGS = HERE / "defaults.json"
 PROFILES = HERE / "settings.local.json"
 LOCK = Lock()
@@ -56,7 +59,12 @@ def run_job(action, data):
     warnings, output = [], []
     wafer = None
     try:
-        if action == "measurement":
+        if action == "lot-import":
+            result = LOT_DB.import_file(data["path"], progress)
+            with LOCK:
+                STATE["lot_import"] = result
+                STATE["message"] = result["message"]
+        elif action == "measurement":
             config = MeasurementConfig.create(data["rows"], data.get("wafer_order", ()))
             path, summary = run_measurement(data["paths"], data.get("folder"), config, progress,
                                             include_plots=bool(data.get("include_plots")))
@@ -147,7 +155,7 @@ def run_job(action, data):
         with LOCK:
             if action == "measurement" and output:
                 STATE["measurement_report"] = output[0]
-            STATE.update(working=False, message=STATE["message"] if action == "measurement" else "Completed",
+            STATE.update(working=False, message=STATE["message"] if action in ("measurement", "lot-import") else "Completed",
                          output=output, warnings=warnings, error="")
             if action in ("analyze", "reopen"):
                 STATE["wafer"] = wafer
@@ -319,6 +327,16 @@ class DesktopAPI:
                 return self._save_chart(data)
             if action == "pick":
                 return self._pick(data["kind"])
+            if action == "lot-catalog":
+                return LOT_DB.catalog(data.get("lot"))
+            if action == "lot-distribution":
+                return LOT_DB.analyze(data)
+            if action == "lot-folder":
+                LOT_DB.folder.mkdir(parents=True, exist_ok=True)
+                os.startfile(LOT_DB.folder)
+                return {"opened": True}
+            if action == "lot-export-source":
+                return self._export_asc(data["id"])
             if action == "measurement-paste":
                 return paste_config(data["text"])
             if action == "measurement-save":
@@ -348,7 +366,7 @@ class DesktopAPI:
                 with LOCK:
                     save_settings(key, config)
                 return config.json()
-            if action not in ("analyze", "batch", "export", "reopen", "pattern-export", "measurement"):
+            if action not in ("analyze", "batch", "export", "reopen", "pattern-export", "measurement", "lot-import"):
                 raise ValueError("Unknown operation.")
             with LOCK:
                 if STATE["working"]:
@@ -357,11 +375,24 @@ class DesktopAPI:
                     data["wafer"] = STATE["wafer"]
                     if data["wafer"] is None:
                         raise ValueError("Run analysis first.")
-                STATE.update(working=True, message="Preparing data", error="", output=[], warnings=[])
+                STATE.update(working=True, job=action, message="Preparing data", error="", output=[], warnings=[],
+                             lot_import=None)
             Thread(target=run_job, args=(action, data), daemon=True).start()
             return {"started": True}
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
             return {"bridge_error": str(exc)}
+
+    def _export_asc(self, file_id):
+        from webview import FileDialog
+
+        name = LOT_DB.original_name(file_id)
+        chosen = self._window.create_file_dialog(FileDialog.SAVE, save_filename=name,
+                                                  file_types=("ASC Raw Data (*.asc)",))
+        if not chosen:
+            return {"cancelled": True}
+        path = Path(chosen if isinstance(chosen, str) else chosen[0]).with_suffix(".asc")
+        LOT_DB.export_original(file_id, path)
+        return {"path": str(path), "cancelled": False}
 
     def _save_chart(self, data):
         from webview import FileDialog
@@ -391,8 +422,8 @@ class DesktopAPI:
 
         if kind == "folder":
             paths = self._window.create_file_dialog(FileDialog.FOLDER)
-        elif kind == "asc":
-            paths = self._window.create_file_dialog(FileDialog.OPEN, allow_multiple=True,
+        elif kind in ("asc", "lot-asc"):
+            paths = self._window.create_file_dialog(FileDialog.OPEN, allow_multiple=kind == "asc",
                                                     file_types=("ASC Raw Data (*.asc)",))
         elif kind in ("settings", "report"):
             types = ("Excel / CSV (*.xlsx;*.xlsm;*.csv)",) if kind == "settings" else ("Excel (*.xlsx;*.xlsm)",)
@@ -407,7 +438,7 @@ def desktop_html():
     assets = HERE / "web"
     page = (assets / "index.html").read_text(encoding="utf-8")
     style = (assets / "style.css").read_text(encoding="utf-8")
-    script = (assets / "app.js").read_text(encoding="utf-8")
+    script = "\n".join((assets / name).read_text(encoding="utf-8") for name in ("app.js", "lot.js"))
     return page.replace("<!-- APP_STYLE -->", f"<style>{style}</style>").replace(
         "<!-- APP_SCRIPT -->", f"<script>{script}</script>")
 

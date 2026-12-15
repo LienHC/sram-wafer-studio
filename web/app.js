@@ -1,6 +1,6 @@
 
 const $ = id => document.getElementById(id);
-const labels = {import:'Import ASC',maps:'Wafer Maps',data:'Data Inspection',correlation:'W/R Correlation',batch:'Batch export',measurement:'Wafer Measurement',settings:'TNO Configuration'};
+const labels = {import:'Import ASC',maps:'Wafer Maps',data:'Data Inspection',correlation:'W/R Correlation',batch:'Batch export',measurement:'Wafer Measurement',lot:'LOT Database',settings:'TNO Configuration'};
 const layers = {fail:'Fail BLK Count',wr:'W/R quadrants',loss:'Fail BLK / Loss',cat:'Cat Wafer Map',repair:'BL=0 Failure Analysis',vmin:'Chip Vmin Map'};
 const tables = {audit:'Missing BLK Address',address:'Fail Address',fbc:'BLK_FBC_Comparison',vmin:'Chip Vmin'};
 const s = {page:'import', files:[], batch:[], measurement:[], measurementFolder:null, config:{}, mode:'FBC0', wt:1, pattern:'', layer:'fail', selected:null, vminJudge:null, block:null, blocks:[], mapStage:'wafer', detailPattern:null, detailChart:'fbc', viewPage:0, dataReturn:{page:'import',top:0}, targetAddress:null, demo:null, report:null, busy:false, last:null, versions:0, gridVersion:0, detailVersion:0, distributionVersion:0, distribution:null, correlationVersion:0, correlationSelection:null, correlationData:null, correlationDetailVersion:0, correlationContext:null};
@@ -55,7 +55,8 @@ function navigate(page) {
     button.setAttribute('aria-current', selected ? 'page' : 'false');
   });
   $('breadcrumb').textContent = 'Workspace / ' + labels[page];
-  $('open-import').hidden = $('open-export').hidden = page === 'measurement';
+  $('open-import').hidden = $('open-export').hidden = ['measurement','lot'].includes(page);
+  if (page === 'lot') return refreshLot();
   if (page === 'maps' && s.report) return Promise.all([refreshMap(),refreshDistribution()]);
   if (page === 'data' && s.report) return refreshTable();
   if (page === 'correlation') return refreshCorrelation();
@@ -100,6 +101,7 @@ function setBusy(value) {
   s.busy = value;
   for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config','pick-measurement','measurement-demo','measurement-folder']) $(id).disabled = value;
   document.querySelectorAll('[data-pattern-export],#correlation-export').forEach(button=>{button.disabled=value;});
+  $('lot-import').disabled = value;
   for (const field of document.querySelectorAll('.measurement-config :is(input, select, button, textarea)')) field.disabled = value;
   renderFiles(); renderFiles('batch'); renderFiles('measurement');
 }
@@ -201,6 +203,7 @@ async function waitJob(kind) {
     notice(result.error || result.message, result.error ? 'failure' : result.working ? 'busy' : '');
     if (result.working) { await new Promise(resolve=>setTimeout(resolve,350)); continue; }
     setBusy(false);
+    if (kind === 'lot-import' && !result.error) await refreshLot(result.lot_import?.lot);
     if (kind === 'batch') put('batch-results',showPaths(result.output,result.warnings));
     if (kind === 'measurement' && result.output.length) {
       const block = showPaths(result.output,result.warnings);
@@ -789,6 +792,7 @@ function section(title, node, collapsible=false) {
   return block;
 }
 function chartExportContext(source) {
+  if(source.dataset.lotContext)return source.dataset.lotContext;
   if(s.page==='correlation')return [s.report?.label,'WT'+$('correlation-wt').value,$('correlation-scope').selectedOptions[0]?.textContent,
     s.correlationSelection===null?'All Chips':'Selected Chips: '+s.correlationSelection.join('; ')].filter(Boolean).join(' · ');
   if(source.classList.contains('wafer'))return [s.report?.label,'WT'+s.wt,s.report?.mode].filter(Boolean).join(' · ');
@@ -1651,7 +1655,7 @@ const initialize = safe(async () => {
   renderFiles();renderFiles('batch');renderFiles('measurement');renderMeasurementConfig();
   const result=await api('status');s.last=result;
   if(result.data)setReport(result.data);
-  if(result.working)await waitJob('analyze');
+  if(result.working)await waitJob(result.job || 'analyze');
 });
 if (window.pywebview?.api?.request) initialize();
 else window.addEventListener('pywebviewready', initialize, {once:true});

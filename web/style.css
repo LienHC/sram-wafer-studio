@@ -274,3 +274,23 @@ text.chart-fbc-axis,.chart-fbc-tick{fill:#9c5821;stroke:none}
 .measurement-paste label{margin:10px 0 6px}
 .measurement-paste textarea{display:block;width:100%;resize:vertical;padding:8px;color:inherit;background:white;border:1px solid var(--border);border-radius:6px}
 .measurement-paste button{margin-top:7px}
+
+.lot-library{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:13px 15px}
+.lot-library h2{font-size:15px;margin:0 0 3px}
+.lot-library p{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.lot-controls select{min-width:90px}
+.lot-source-list{padding:12px 15px}
+.lot-source-list summary{font-size:13px;font-weight:650;cursor:pointer}
+.lot-source-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border)}
+.lot-source-row:first-child{margin-top:9px}
+.lot-source-row small{display:block;margin-top:3px;color:var(--muted)}
+.lot-plot .toolbar{justify-content:space-between}
+.lot-plot-scroll{max-height:470px;overflow:auto;padding:5px 12px}
+.lot-plot svg{display:block;width:min(100%,1020px);height:auto;min-width:570px;margin:0 auto}
+.lot-plot svg [tabindex]:focus{outline:none;stroke:#A44C43;stroke-width:3}
+.lot-chart-note{margin:0;padding:8px 15px 11px;color:var(--muted);font-size:12px}
+.lot-summary-table{max-height:270px;overflow:auto}
+.lot-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:10px 13px;gap:8px;border-bottom:1px solid var(--border)}
+.lot-metrics div{display:grid;gap:4px;padding:5px 9px;border-left:2px solid #B6D7D2}
+.lot-metrics span{font-size:12px;color:var(--muted)}
+.lot-metrics strong{font-size:17px;color:#193950}

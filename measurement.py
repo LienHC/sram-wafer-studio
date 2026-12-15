@@ -174,8 +174,12 @@ def _record_header(source, values):
         source.step = step
 
 
-def read_source(source, file_id, config, db, progress, file_label):
+def read_source(source, file_id, config, db, progress, file_label, *, sink=None):
     """Stream ASC lines and spool full records to disk in bounded batches."""
+    if sink is None:
+        def sink(rows):
+            db.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?)", rows)
+
     number = None
     x = y = ""
     batch = []
@@ -204,14 +208,16 @@ def read_source(source, file_id, config, db, progress, file_label):
                             if source.categories.setdefault(xy, category) != category:
                                 raise ValueError(f"Conflicting CATLST for chip {xy}.")
                         continue
-                    if number not in config.items:
+                    if number is None or (config is not None and number not in config.items):
                         continue
                     if "TNO" in values and int(values["TNO"]) != number:
                         raise ValueError(f"Record TNO differs from section {number}.")
                     x, y = values.get("X", x), values.get("Y", y)
                     for label in MEASUREMENT.finditer(line):
                         kind = label[1].upper().replace("FCNTD", "FBC")
-                        unit = config.unit(number, kind)
+                        unit = config.unit(number, kind) if config is not None else {
+                            "CURRENT": "uA", "VMIN": "V", "FBC": "",
+                        }[kind]
                         value = _parse_value(kind, line[label.end():], unit)
                         if isinstance(value, int) and value >= 2**63 or isinstance(value, float) and not isfinite(value):
                             raise ValueError(f"{kind} value is outside the supported range.")
@@ -219,7 +225,7 @@ def read_source(source, file_id, config, db, progress, file_label):
                         batch.append((file_id, line_no, number, *xy, kind, value, unit, raw))
                         source.found.add(number)
                     if len(batch) >= 2000:
-                        db.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?)", batch)
+                        sink(batch)
                         batch.clear()
                         progress(f"Reading ASC {file_label}: {line_no:,} lines · {source.path.name}")
                 except (ValueError, ArithmeticError, OverflowError) as exc:
@@ -228,12 +234,12 @@ def read_source(source, file_id, config, db, progress, file_label):
         raise ValueError(f"Could not read {source.path}: {exc}") from exc
     if not (source.lot and source.wafer and source.step):
         raise ValueError(f"{source.path}: missing LOT/WNO/STEP.")
-    step = re.fullmatch(r"[A-Za-z_-]*(\d+)", source.step)
+    step = re.fullmatch(r"[^\d]*(\d+)[^\d]*", source.step)
     if not step:
         raise ValueError(f"{source.path}: expected numeric STEP or a prefix plus number.")
     source.rank = int(step[1])
     if batch:
-        db.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?)", batch)
+        sink(batch)
 
 
 def assign_wt(sources):

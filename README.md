@@ -21,6 +21,16 @@ Studio 直接以 Python 讀取 ASC 的 CURRENT、FCNTD（FBC）和 Vmin，輸出
 
 ASC 欄位規則與合成範例源自 [SRAM Wafer Measurement v2.8.12](https://github.com/LienHC/sram-wafer-measurement/releases/tag/v2.8.12)。Studio 匯出標準 .xlsx。原版 Excel 的 Apply Colors 巨集由 Python 產生的色帶規則取代，箱型圖改由匯出時產生。
 
+## LOT Database
+
+在 **LOT Database → Import ASC** 選擇一份 ASC。Studio 把原始檔和可分析的數值儲存在啟動程式旁的 **Lot_Data/lot.sqlite3**。可以依完整 LOT、wafer、STEP 和 TNO 查詢已匯入的資料。來源檔名含 WT 時，介面會在 STEP 旁顯示 WT。**ASC sources → Export original** 可以還原原始檔。
+
+- **Current** 統一為 µA，**Vmin** 統一為 V。**Fail Bit Count** 使用 FCNTD。**FBC by BLK** 可以看所有 BLK 或指定 BLK0～BLK255。有效的零值會計入統計。Vmin 的 Pass 代碼、缺值和電流過量程另外計數。
+- **Box plot** 依 wafer／STEP 顯示中位數、四分位數與 1.5 × IQR 的離群點。**Histogram** 顯示頻數，電流至少有 8 筆及 4 個不同值且標準差大於零時，會加上描述用的高斯擬合曲線。**ECDF** 顯示各數值以下的累積比例。圖表可匯出 PNG 或 SVG。
+- 已存在的相同 ASC 會依 SHA-256 跳過。若同一完整 LOT／wafer／STEP 有內容不同的來源，Studio 會保留先前匯入的檔案並提示。若 ASC 只有 Fail Address 等非數值分布資料，仍可保存及還原原檔。
+
+更新 Studio 時先關閉視窗並解壓縮新版。將舊版旁的 **Lot_Data** 整個資料夾複製到新版 **Start SRAM Wafer Studio.cmd** 旁，再開啟 **LOT Database**。若新版已存了別的 LOT，請先備份新版的資料夾，複製會替換目的地資料庫。安裝 ZIP 只含程式和合成 ASC 範例，LOT 資料均保留在本機。
+
 ## 操作
 
 1. **匯入 ASC** 選同一片 wafer 的 1～3 個檔案。優先採用檔名中的 WT1／WT2／WT3，只有 WT3 時就顯示 WT3。所有檔名皆無 WT 時按 STEP 補編號，混合命名無法唯一對應時請補齊檔名。需要試跑時可使用「載入 128 芯片範例」。
