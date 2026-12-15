@@ -1,11 +1,12 @@
 # Windows 桌面版
 
-[下載 SRAM Analysis Tool v1.8.17.zip](SRAM%20Analysis%20Tool%20v1.8.17.zip)
+[下載 SRAM Analysis Tool v1.8.18.zip](SRAM%20Analysis%20Tool%20v1.8.18.zip)
 
-v1.8.17 修正 Windows 啟動後留下的黑色命令視窗。雙擊啟動檔後，Studio 以無命令視窗的模式執行。初次安裝和啟動錯誤仍可查看。
+v1.8.18 將箱型圖和統計表的 STEP 標籤改為測試版本，例如 Ver.EA。圖表匯出同樣使用版本標籤。
 
 保留版本：
 
+- [v1.8.17](SRAM%20Analysis%20Tool%20v1.8.17.zip)
 - [v1.8.16](SRAM%20Analysis%20Tool%20v1.8.16.zip)
 - [v1.8.15](SRAM%20Analysis%20Tool%20v1.8.15.zip)
 - [v1.8.14](SRAM%20Analysis%20Tool%20v1.8.14.zip)

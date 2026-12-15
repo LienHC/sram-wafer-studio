@@ -176,6 +176,10 @@ class LotDatabaseTests(TestCase):
             self.assertEqual([row["n"] for row in data["batches"]], [12, 12])
             self.assertEqual([row["lot"] for row in data["batches"]], ["FAX001", "FAX002"])
             self.assertEqual([row["median"] for row in data["groups"]], [15.5, 35.5])
+            self.assertEqual(
+                [(row["lot"], row["wafer"], row["wt"], row["version"]) for row in data["groups"]],
+                [("FAX001", 1, 1, "EA"), ("FAX002", 1, 1, "EA")],
+            )
             columns = data["histogram"]["bins"]
             for batch in data["batches"]:
                 bins = batch["histogram"]["bins"]

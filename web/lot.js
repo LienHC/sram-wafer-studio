@@ -352,6 +352,13 @@ async function loadLotDistribution(){
       lotState.context=subtitle+' · '+details;
       lotState.subtitle=subtitle;
       lotState.chartScope={lot_scopes:scopes.map(({lot_key,version,wafers})=>({lot_key,version,wafers:[...wafers]}))};
+      const sourceKey=(lot,row)=>JSON.stringify([lot,row.version,row.wafer,row.step]);
+      const wtByRun=new Map(sources.map(source=>[sourceKey(source.lot,source),source.wt]));
+      for(const group of result.groups){
+        const wt=wtByRun.get(sourceKey(group.source_lot,group))??group.wt;
+        const wafer=(result.batches?.length?group.lot:'')+lotWafer(group.wafer);
+        group.label=[wafer,wt==null?'':'WT'+wt,testVersionLabel(group.version)].filter(Boolean).join(' · ');
+      }
       lotState.result=result;
       renderLotResult();
       updatingLotChart(false);
@@ -537,7 +544,7 @@ function lotSummary(result){
   }
   card.append(metrics);
   const table=el('table'),head=el('thead'),headRow=el('tr'),body=el('tbody'),scroll=el('div',null,'table-scroll lot-summary-table');
-  for(const name of ['Wafer / Stage','N','Min','Q1','Median','Q3','P95','Max','Mean','SD','Outliers'])headRow.append(el('th',name));
+  for(const name of ['Wafer / WT / Version','N','Min','Q1','Median','Q3','P95','Max','Mean','SD','Outliers'])headRow.append(el('th',name));
   head.append(headRow);
   for(const group of result.groups){
     const row=el('tr');

@@ -494,10 +494,7 @@ def build_groups(rows, kind, blk):
     groups = {}
     excluded = Counter()
     for row in rows:
-        label = f"#{row['wafer']:02} · STEP {row['step']}"
-        if row["wt"] is not None:
-            label = f"#{row['wafer']:02} · WT{row['wt']} · STEP {row['step']}"
-        key = (row["lot"], row["version"], row["wafer"], row["step"], label)
+        key = (row["lot"], row["version"], row["wafer"], row["step"], row["wt"])
         group = groups.setdefault(key, Counter())
         value = row["observation"]
         if kind == "FBC by BLK":
@@ -591,16 +588,14 @@ def distributions(groups, excluded, kind):
     boxes = []
     identities = {(lot_key(lot), version) for (lot, version, _, _, _), counts in groups.items() if counts}
     compare = len(identities) > 1
-    for (lot, version, _, _, label), counts in sorted(groups.items()):
+    for (lot, version, wafer, step, wt), counts in sorted(groups.items(), key=lambda item: item[0][:4]):
         if counts:
             key = lot_key(lot)
             pooled.update(counts)
             if compare:
                 by_lot[key, version].update(counts)
-                label = f"{key} {label}"
-                if sum(other == key for other, _ in identities) > 1:
-                    label += f" · {version_label(version)}"
-            boxes.append({"lot": key, "version": version, "label": label, **describe(counts)})
+            boxes.append({"lot": key, "source_lot": lot, "version": version,
+                          "wafer": wafer, "step": step, "wt": wt, **describe(counts)})
     result = {"unit": UNITS[kind], "kind": kind, "excluded": dict(excluded), "groups": boxes}
     if not pooled:
         return result
@@ -614,7 +609,3 @@ def distributions(groups, excluded, kind):
                         **cumulative_distribution(counts, batch_stats["n"])})
     return {**result, "stats": stats, "histogram": bins, "batches": batches,
             **cumulative_distribution(pooled, stats["n"])}
-
-
-def version_label(version):
-    return version if version == "Unknown" else f"Ver.{version}"
