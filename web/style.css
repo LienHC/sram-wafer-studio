@@ -323,3 +323,7 @@ text.chart-fbc-axis,.chart-fbc-tick{fill:#9c5821;stroke:none}
 #measurement-count{margin-left:8px;color:var(--muted);font-size:12px;font-weight:400}
 #lot-import-queue .file-list{margin:0 14px 10px;max-height:34vh;overflow:auto}
 .lot-import-results>section{margin:0 14px 12px}
+
+.lot-chart-heading{padding:10px 15px 1px}
+.lot-chart-heading h3{margin:0;font-size:15px}
+.lot-chart-subtitle{margin:3px 0 0;color:var(--muted);font-size:13px}

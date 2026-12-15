@@ -120,11 +120,17 @@ class MeasurementTests(TestCase):
             self.assertEqual({row["version"] for row in detail["outputs"]}, {"EA", "EB"})
             for row in detail["outputs"]:
                 path = db.output_file(row["id"])
-                self.assertIn("_WT2_Ver.", path.name)
+                title = f"FAX001#01 WT2 Ver.{row['version']}"
+                self.assertTrue(path.name.startswith(title + "_TNOdata_"))
                 with path.open("rb") as source:
                     book = load_workbook(source, read_only=True)
                     try:
-                        self.assertEqual(book["#01"]["D2"].value, 500 if row["version"] == "EA" else 501)
+                        tno = 500 if row["version"] == "EA" else 501
+                        self.assertEqual(book["#01"]["A1"].value, title)
+                        self.assertEqual(book[f"T{tno} WT2"]["A1"].value, title)
+                        self.assertTrue(book[f"List T{tno}"]["A1"].value.startswith(title + " | "))
+                        self.assertEqual(book["#01"]["D2"].value, tno)
                         self.assertIsNone(book["#01"]["E2"].value)
+                        self.assertEqual(book["Import Info"]["A2"].value, "FAX0010T0")
                     finally:
                         book.close()

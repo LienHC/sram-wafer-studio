@@ -1,11 +1,12 @@
 # Windows 桌面版
 
-[下載 SRAM Analysis Tool v1.8.13.zip](SRAM%20Analysis%20Tool%20v1.8.13.zip)
+[下載 SRAM Analysis Tool v1.8.14.zip](SRAM%20Analysis%20Tool%20v1.8.14.zip)
 
-v1.8.13 將測試版本整合進 Lot 卡片。選擇 Lot 與測試版本後，Wafer 卡片只顯示片號。介面與操作說明統一使用 Lot。詳見 [操作說明](../README.md#lot-database)。
+v1.8.14 統一量測報表的單片標題，例如 FAX841#01 WT1 Ver.EA，並在 Histogram 畫面和匯出圖檔加上量測範圍副標題。詳見 [操作說明](../README.md#lot-database)。
 
 保留版本：
 
+- [v1.8.13](SRAM%20Analysis%20Tool%20v1.8.13.zip)
 - [v1.8.12](SRAM%20Analysis%20Tool%20v1.8.12.zip)
 - [v1.8.11](SRAM%20Analysis%20Tool%20v1.8.11.zip)
 - [v1.8.10](SRAM%20Analysis%20Tool%20v1.8.10.zip)

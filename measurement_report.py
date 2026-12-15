@@ -5,7 +5,7 @@ from xlsxwriter.utility import xl_rowcol_to_cell
 
 from xlsxwriter import Workbook
 
-from measurement import KINDS, OVER_RANGE
+from measurement import KINDS, OVER_RANGE, report_title
 
 
 ROW_LIMIT = 1_048_576
@@ -68,7 +68,7 @@ def ordered_wafers(lot, config):
     return [w for w in dict.fromkeys((*config.wafer_order, *sorted(available))) if w in available]
 
 
-def wafer_details(book, prefix, lot, series, wafers, config, styles):
+def wafer_details(book, prefix, lot, series, wafers, config, styles, version):
     for wafer in wafers:
         sources = [src for _, src in lot.sources if src.wafer == wafer]
         wts = sorted({src.wt for src in sources})
@@ -81,7 +81,7 @@ def wafer_details(book, prefix, lot, series, wafers, config, styles):
         ws.hide_gridlines(2)
         ws.set_column(0, cols - 1, 12)
         ws.freeze_panes(2, leading)
-        name = f"{sources[0].lot_key}#{wafer:02}_" + "_".join(f"WT{wt}" for wt in wts)
+        name = report_title(sources[0].lot, [wafer], wts, version)
         title(ws, 0, cols - 1, name, styles["section"])
         ws.write_row(1, 0, ["X", "Y", *(f"CAT WT{wt}" for wt in wts)], styles["head"])
         for col, (wt, tno, kind) in enumerate(wafer_series, leading):
@@ -102,7 +102,7 @@ def numeric_values(values, kind):
     return [number for value in values if isinstance(number := display(kind, value), (int, float))]
 
 
-def write_map(book, name, wafer_order, values, shape, kind, styles):
+def write_map(book, name, wafer_order, values, shape, kind, styles, lot_id, wt, version):
     wafers = [wafer for wafer in wafer_order if any(chip[0] == wafer for chip in values)]
     all_coords = set().union(*(shape[w] for w in wafers))
     min_x, max_x = min(x for x, _ in all_coords), max(x for x, _ in all_coords)
@@ -116,7 +116,7 @@ def write_map(book, name, wafer_order, values, shape, kind, styles):
     ws.freeze_panes(1, 0)
     numbers = numeric_values(values.values(), kind)
     minimum, maximum = (min(numbers), max(numbers)) if numbers else (0, 0)
-    title(ws, 0, min(tiles * (width + 2) - 2, 12), name, styles["head"])
+    title(ws, 0, max(4, min(tiles * (width + 2) - 2, 12)), report_title(lot_id, wafers, [wt], version), styles["head"])
     for tile in range(tiles):
         start = tile * (width + 2)
         ws.set_column(start, start, 5)
@@ -187,7 +187,7 @@ def insert_plot(ws, row, label, kind, unit, values, wafers):
     return 19
 
 
-def write_list(book, name, keys, lot, order, config, styles, include_plots):
+def write_list(book, name, keys, lot, order, config, styles, include_plots, version):
     ws = book.add_worksheet(name)
     ws.hide_gridlines(2)
     ws.set_column(0, len(order) + 1, 13)
@@ -197,7 +197,8 @@ def write_list(book, name, keys, lot, order, config, styles, include_plots):
         values = lot.values[wt, tno, kind]
         wafers = [w for w in order if any(chip[0] == w for chip in values)]
         coords = sorted({(x, y) for _, x, y in values})
-        label = " | ".join(filter(None, (f"WT{wt}", f"TNO {tno}", kind,
+        scope = report_title(lot.sources[0][1].lot, wafers, [wt], version)
+        label = " | ".join(filter(None, (scope, f"TNO {tno}", kind,
                                          config.unit(tno, kind), config.items[tno][1])))
         if row + len(coords) + (22 if include_plots else 3) >= ROW_LIMIT:
             raise ValueError(f"Measurement list {name} exceeds Excel's row limit.")
@@ -274,7 +275,7 @@ def write_records(book, prefix, lot, styles):
             extra_count += 1
 
 
-def write_report(path, lots, config, progress, include_plots):
+def write_report(path, lots, config, progress, include_plots, *, version=None):
     with Workbook(path, {"constant_memory": True, "tmpdir": str(path.parent),
                          "strings_to_formulas": False, "strings_to_urls": False}) as book:
         styles = style_book(book)
@@ -282,8 +283,9 @@ def write_report(path, lots, config, progress, include_plots):
                       styles, (18, 10, 12, 14, 10, 36, 15, 15))
         index_row, wafer_count, skipped = 1, 0, 0
         sequence = {tno: pos for pos, tno in enumerate(config.items)}
-        for pos, (lot_key, lot) in enumerate(lots.items(), 1):
-            progress(f"Building report · LOT {pos}/{len(lots)}: {lot_key}")
+        for pos, (lot_id, lot) in enumerate(lots.items(), 1):
+            lot_key = lot_id[:6].upper()
+            progress(f"Building report · Lot {pos}/{len(lots)}: {lot_key}")
             lot.collect()
             wafers = ordered_wafers(lot, config)
             wafer_count += len(wafers)
@@ -291,7 +293,7 @@ def write_report(path, lots, config, progress, include_plots):
             series = sorted(lot.values, key=lambda key: (key[0], sequence[key[1]], KINDS.index(key[2])))
             if index_row + len(series) + len(wafers) + 1 >= ROW_LIMIT:
                 raise ValueError("The measurement index exceeds Excel's row limit.")
-            wafer_details(book, prefix, lot, series, wafers, config, styles)
+            wafer_details(book, prefix, lot, series, wafers, config, styles, version)
             index.write(index_row, 0, lot_key)
             link(index, index_row, 7, prefix + "Import Info", "Import Info")
             index_row += 1
@@ -306,12 +308,12 @@ def write_report(path, lots, config, progress, include_plots):
                 keys_by_tno[tno].append(key)
                 base = f"{prefix}T{tno} WT{wt}"
                 maps[key] = base + (f" {kind}" if names[wt, tno] > 1 else "")
-                write_map(book, maps[key], wafers, lot.values[key], lot.shape, kind, styles)
+                write_map(book, maps[key], wafers, lot.values[key], lot.shape, kind, styles, lot_id, wt, version)
             lists = {}
             for tno in config.items:
                 if keys := keys_by_tno.get(tno):
                     name = f"{prefix}List T{tno}"
-                    for key, row in write_list(book, name, keys, lot, wafers, config, styles, include_plots).items():
+                    for key, row in write_list(book, name, keys, lot, wafers, config, styles, include_plots, version).items():
                         lists[key] = name, row
             for key in series:
                 wt, tno, kind = key

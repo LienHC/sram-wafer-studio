@@ -1,5 +1,5 @@
 // Lot Database workspace, using the Studio desktop bridge and chart export controls.
-const lotState = {catalog:null, context:'', result:null, chart:'box', request:0, catalogRequest:0, lots:[], hues:new Map(), active:null, selection:null};
+const lotState = {catalog:null, context:'', subtitle:'', result:null, chart:'box', request:0, catalogRequest:0, lots:[], hues:new Map(), active:null, selection:null};
 const lotMetric = {CURRENT:'Current',FBC:'Fail Bit Count',VMIN:'Vmin','FBC by BLK':'FBC by BLK'};
 const lotNumber = value => Number(value).toLocaleString('en-US',{maximumSignificantDigits:5});
 const lotWafer = value => '#'+String(value).padStart(2,'0');
@@ -187,14 +187,21 @@ async function loadLotDistribution() {
   }
   const key=lotState.active.lot,wafers=selectedLotWafers(),step=$('lot-step').value;
   const blk=kind==='FBC by BLK'?$('lot-blk').value:'';
-  const scope=[key,testVersionLabel(version),wafers.length===lotWafers().length?'All wafers':wafers.map(lotWafer).join(', '),step?'STEP '+step:'All stages',
-    'TNO '+tno,lotMetric[kind],kind==='FBC by BLK'?(blk?'BLK '+blk:'All blocks'):''].filter(Boolean).join(' · ');
+  const sourceIds=new Set(lotState.catalog.series.filter(row=>row.tno===tno&&row.kind===kind).map(row=>row.source));
+  const sources=filteredLotSources().filter(row=>row.version===version&&sourceIds.has(row.id));
+  const includedWafers=[...new Set(sources.map(source=>source.wafer))];
+  const stages=[...new Set(sources.map(lotStageLabel))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true}));
+  const waferLabel=includedWafers.length===1?key+lotWafer(includedWafers[0]):key+' · '+includedWafers.length+' wafers';
+  const subtitle=[waferLabel,stages.join('-'),testVersionLabel(version)].filter(Boolean).join(' ');
+  const scope=[subtitle,'TNO '+tno,lotMetric[kind],
+    kind==='FBC by BLK'?(blk?'BLK '+blk:'All blocks'):''].filter(Boolean).join(' · ');
   put('lot-result',el('p','Calculating distributions…','card empty'));
   try {
     const result=await api('lot-distribution',{key,version,wafers,step,tno,kind,blk});
     if(revision!==lotState.request)return;
     lotState.context=scope;
-    lotState.chartScope={lot_key:key,version,wafers:wafers.filter(wafer=>filteredLotSources().some(row=>row.version===version&&row.wafer===wafer))};
+    lotState.subtitle=subtitle;
+    lotState.chartScope={lot_key:key,version,wafers:includedWafers};
     lotState.result=result;
     renderLotResult();
   }catch(error){
@@ -274,7 +281,7 @@ function lotY(graph,max,label,fmt){
 function lotHistogram(result){
   const {histogram,stats}=result;
   const {bins,exact,curve=[]}=histogram;
-  const graph=lotCanvas(exact?'Observed frequencies':'Histogram',278,result.unit,lotRange(stats.min,stats.max,.055));
+  const graph=lotCanvas('Histogram',278,result.unit,lotRange(stats.min,stats.max,.055));
   const top=Math.max(...bins.map(bin=>bin.count),...curve.map(pair=>pair[1]));
   const cap=top<5?Math.ceil(top):Math.ceil(top/5)*5;
   const y=lotY(graph,cap,'Count',value=>lotNumber(value));
@@ -323,7 +330,14 @@ function lotChartCard(result){
       'Observed counts. FBC counts and stepped Vmin measurements are shown without a normal fit.',
     ecdf:'Percent of observations at or below each value.'+(result.ecdf_reduced?' The display retains a subset of exact ECDF points.':'')
   };
-  card.append(header,scroll,el('p',notes[lotState.chart],'lot-chart-note'));
+  card.append(header);
+  if(lotState.chart==='hist'){
+    const heading=el('div',null,'lot-chart-heading');
+    heading.append(el('h3','Histogram'),el('p',lotState.subtitle,'lot-chart-subtitle'));
+    chart.setAttribute('aria-description',lotState.subtitle);
+    card.append(heading);
+  }
+  card.append(scroll,el('p',notes[lotState.chart],'lot-chart-note'));
   return card;
 }
 

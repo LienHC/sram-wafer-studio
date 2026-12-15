@@ -318,6 +318,15 @@ def _publish(parent, stem, workbook):
     return output
 
 
+def report_title(lot, wafers, wts, version=None):
+    ids = sorted(set(wafers))
+    prefix = lot.strip()[:6].upper()
+    wafer = f"#{ids[0]:02}" if len(ids) == 1 else f" · {len(ids)} wafers"
+    stages = "-".join(f"WT{number}" for number in sorted(set(wts)))
+    return " ".join(part for part in (prefix + wafer, stages,
+                                      f"Ver.{version}" if version and version != "Unknown" else "") if part)
+
+
 def run_measurement(paths, destination, config, progress, include_plots=False, version=None):
     from measurement_report import write_report
 
@@ -345,12 +354,18 @@ def run_measurement(paths, destination, config, progress, include_plots=False, v
             lots = {}
             for idx, source in enumerate(sources, 1):
                 lots.setdefault(source.lot, LotData([], db)).sources.append((idx, source))
-            pcs, skipped = write_report(output, lots, config, progress, include_plots)
-        wt = "-".join(f"WT{number}" for number in sorted({source.wt for source in sources}))
-        lot = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", sources[0].lot_key)
-        scope = f"_{len(lots)}lots" if len(lots) > 1 else ""
-        test_ver = f"_Ver.{version}" if version and version != "Unknown" else ""
-        stem = f"{lot}_{wt}{scope}{test_ver}_{pcs}pcs_TNOdata_{date.today():%Y%m%d}"
+            pcs, skipped = write_report(output, lots, config, progress, include_plots, version=version)
+        if pcs == 1:
+            heading = report_title(sources[0].lot, (source.wafer for source in sources),
+                                   (source.wt for source in sources), version)
+            stem = f"{heading}_TNOdata_{date.today():%Y%m%d}"
+        else:
+            wt = "-".join(f"WT{number}" for number in sorted({source.wt for source in sources}))
+            lot = sources[0].lot_key.upper()
+            scope = f"_{len(lots)}lots" if len(lots) > 1 else ""
+            test_ver = f"_Ver.{version}" if version and version != "Unknown" else ""
+            stem = f"{lot}_{wt}{scope}{test_ver}_{pcs}pcs_TNOdata_{date.today():%Y%m%d}"
+        stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", stem)
         progress("Saving the combined measurement report")
         path = _publish(parent, stem, output)
     summary = f"1 report / {len(sources)} files / {count} source records / {skipped} skipped file-TNO pairs"

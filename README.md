@@ -17,7 +17,7 @@
 1. 展開 **Test Flow · Measurement TNOs**，在 **Test version** 輸入版本，例如 Ver.EA。可逐列編輯 TNO、電流單位及項目名稱，或把 Excel 的 **TNO | Current unit | Item name** 整批貼入表格。只貼 TNO 欄也可以。原版 Config 的第 D 欄可輸入 wafer 排序。
 2. 按 **Save test flow** 後，設定會儲存於 Lot_Data／Test Flow／Ver.EA／TNO.json。下次可用 **Load test flow** 載入。若目前 Lot 有該版本資料，選取設定也會同步篩選到該版本的 TNO Index。
 3. **Import & generate reports** 使用各份 ASC 的 Program 版本對應設定。同一批匯入 Ver.EA 和 Ver.EB 時，各自使用自己的 TNO 並產生工作簿。已辨識但尚未設定的版本會先歸檔，並在 **Import results** 提示保存設定後重跑。ASC 未提供可辨識版本時使用 Default。
-4. 報表自動寫入 Lot_Data／Lot 前六碼／Wafer_Measurement，可從 **Import results** 或 **Saved outputs** 開啟。可勾選 **Include box plots**。Studio 用 Python 直接產生 .xlsx，執行時無需 Excel 或 VBA。
+4. 報表自動寫入 Lot_Data／Lot 前六碼／Wafer_Measurement，可從 **Import results** 或 **Saved outputs** 開啟。單片報表以 FAX841#01 WT1 Ver.EA 格式顯示 Lot 前六碼、片號、WT 和版本。可勾選 **Include box plots**。Studio 用 Python 直接產生 .xlsx，執行時無需 Excel 或 VBA。
 
 ASC 欄位規則與合成範例源自 [SRAM Wafer Measurement v2.8.12](https://github.com/LienHC/sram-wafer-measurement/releases/tag/v2.8.12)。
 
@@ -26,7 +26,7 @@ ASC 欄位規則與合成範例源自 [SRAM Wafer Measurement v2.8.12](https://g
 在 **Lot Database → Import ASC** 可選擇多份 ASC。Studio 把原始檔和可分析的數值儲存在啟動程式旁的 **Lot_Data/lot.sqlite3**。上方大卡片顯示 Lot 前六碼和測試版本，例如 FAX001 · Ver.EA。同一個 Lot 的不同版本各有一張卡片。選卡片後，下方只顯示該組的 wafer ID，例如 #01，預設全選。Alt＋點擊可排除或加回單片，Shift＋點擊可只保留點到的 wafer。TNO Index、圖表、ASC 來源與報表會依選取的 Lot 版本及 wafer 篩選。既有未標記版本的報表可在 Version not recorded 卡片查詢。 **ASC sources → Export original** 可以還原原始檔到該 Lot 的 Raw_ASC。
 
 - **Current** 統一為 µA，**Vmin** 統一為 V。**Fail Bit Count** 使用 FCNTD。**FBC by BLK** 可以看所有 BLK 或指定 BLK0～BLK255。有效的零值會計入統計。Vmin 的 Pass 代碼、缺值和電流過量程另外計數。
-- **Box plot** 依 wafer／STEP 顯示中位數、四分位數與 1.5 × IQR 的離群點。**Histogram** 顯示頻數，電流至少有 8 筆及 4 個不同值且標準差大於零時，會加上描述用的高斯擬合曲線。**ECDF** 顯示各數值以下的累積比例。圖表可匯出 PNG 或 SVG。
+- **Box plot** 依 wafer／STEP 顯示中位數、四分位數與 1.5 × IQR 的離群點。**Histogram** 顯示頻數，電流至少有 8 筆及 4 個不同值且標準差大於零時，會加上描述用的高斯擬合曲線。**ECDF** 顯示各數值以下的累積比例。Histogram 在畫面和匯出的 PNG／SVG 上顯示 Lot、wafer、WT 與測試版本。
 - 已存在的相同 ASC 會依 SHA-256 跳過。同一完整 Lot／wafer／STEP 可保存不同測試版本。同一版本的來源若有內容衝突，Studio 會保留先前匯入的檔案並提示。若 ASC 只有 Fail Address 等非數值分布資料，仍可保存及還原原檔。
 
 Studio 的輸出統一存放於 **Lot_Data／Lot 前六碼／功能資料夾**。例如 FAX001 的量測報表放在 Wafer_Measurement，批次報表放在 Batch_Export，Fail Address 放在 Fail_Address，Wafer Map 簡報放在 Wafer_Maps_PPT，Lot 圖表放在 LOT_Charts。報表索引使用相對路徑，搬移 Lot_Data 後也能從 **Saved outputs** 開啟。v1.8.10／v1.8.11 的既有資料庫可直接讀取，首次寫入時會更新資料庫索引。Test Flow 設定也會隨 Lot_Data 一起搬移。
