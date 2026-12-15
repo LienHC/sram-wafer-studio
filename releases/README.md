@@ -1,11 +1,12 @@
 # Windows 桌面版
 
-[下載 SRAM Analysis Tool v1.8.7.zip](SRAM%20Analysis%20Tool%20v1.8.7.zip)
+[下載 SRAM Analysis Tool v1.8.8.zip](SRAM%20Analysis%20Tool%20v1.8.8.zip)
 
-v1.8.7 新增圖表原圖匯出：Export SVG 向量圖與 Export PNG 高解析圖。支援 FBC90% Accumulation、FBC／W/R 圖、相關性散點圖、Tail 箱型圖、Wafer Map、256 BLK 矩陣與離群位置圖。包含標題、分析範圍、完整座標與圖例；不依可見捲動範圍截圖。使用桌面另存視窗，取消不產生檔案。PNG 一般為 3 倍尺寸，大圖自動限制像素量；原判定規則不變。
+v1.8.8 新增 **Wafer Measurement** 工作區，整合 SRAM Wafer Measurement v2.8.12。支援設定 TNO 後，在 Studio 選取多 LOT ASC 並透過原版 Excel 引擎匯入 CURRENT、FBC、VMIN，輸出一份合併報表。此功能需要桌面版 Excel，並依 Excel 的巨集安全設定執行。詳見 [操作說明](../README.md#wafer-measurement-v2812)。
 
 保留版本：
 
+- [v1.8.7](SRAM%20Analysis%20Tool%20v1.8.7.zip)
 - [v1.8.6](SRAM%20Analysis%20Tool%20v1.8.6.zip)
 - [v1.8.5](SRAM%20Analysis%20Tool%20v1.8.5.zip)
 - [v1.8.4](SRAM%20Analysis%20Tool%20v1.8.4.zip)

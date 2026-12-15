@@ -116,7 +116,7 @@ text.chart-fbc-axis,.chart-fbc-tick{fill:#9c5821;stroke:none}
 @container (min-width:1140px){.chart-pair{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .chart-pair.combined-voltage{grid-template-columns:minmax(0,1fr)}
 .combined-voltage .plot svg{max-height:360px}
-.tab-note{padding:13px;color:var(--muted)}#batch-results{margin-top:15px}.paths{padding:12px 18px;display:grid;gap:6px;overflow-wrap:anywhere}.paths ul{margin:0;padding-left:18px}.paths p{overflow-wrap:anywhere}dialog{padding:0;border:1px solid var(--border);border-radius:12px;color:var(--ink);width:min(820px,calc(100vw - 40px));box-shadow:0 20px 80px #07131f44}dialog::backdrop{background:#0d202c76}.modal-head{display:flex;align-items:center;justify-content:space-between;padding:13px 17px;border-bottom:1px solid var(--border)}.modal-head h2{font-size:18px}#modal-content{padding:16px;max-height:72vh;overflow:auto}.modal-files{display:grid;gap:8px}.modal-files button{text-align:left}.modal-path{white-space:normal;overflow-wrap:anywhere;padding:8px 0}.modal-table{margin-top:10px}.error-text{color:#a5352c}
+.tab-note{padding:13px;color:var(--muted)}#batch-results,#measurement-results{margin-top:15px}.paths{padding:12px 18px;display:grid;gap:6px;overflow-wrap:anywhere}.paths ul{margin:0;padding-left:18px}.paths p{overflow-wrap:anywhere}dialog{padding:0;border:1px solid var(--border);border-radius:12px;color:var(--ink);width:min(820px,calc(100vw - 40px));box-shadow:0 20px 80px #07131f44}dialog::backdrop{background:#0d202c76}.modal-head{display:flex;align-items:center;justify-content:space-between;padding:13px 17px;border-bottom:1px solid var(--border)}.modal-head h2{font-size:18px}#modal-content{padding:16px;max-height:72vh;overflow:auto}.modal-files{display:grid;gap:8px}.modal-files button{text-align:left}.modal-path{white-space:normal;overflow-wrap:anywhere;padding:8px 0}.modal-table{margin-top:10px}.error-text{color:#a5352c}
 @media(max-width:960px){
   body{grid-template-columns:155px minmax(0,1fr)}
   .map-layout{grid-template-columns:minmax(0,1fr) 216px}
@@ -259,3 +259,5 @@ text.chart-fbc-axis,.chart-fbc-tick{fill:#9c5821;stroke:none}
 #tail-mode-hint{flex-basis:100%;color:var(--muted);font-size:12px}
 
 .chart-export-actions{display:flex;justify-content:flex-end;gap:6px;padding:5px 8px;flex-wrap:wrap}.chart-export-actions button{font-size:12px;white-space:nowrap}
+
+#measurement-folder{margin-left:0}#measurement-destination{min-width:0;overflow-wrap:anywhere;flex:1 1 160px}#measurement-results{max-width:1000px}

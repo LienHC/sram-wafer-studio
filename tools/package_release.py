@@ -13,10 +13,16 @@ def main():
     folder = root / "releases"
     folder.mkdir(exist_ok=True)
     destination = folder / (name + ".zip")
+    if destination.exists():
+        print(destination)
+        return
     draft = destination.with_suffix(".zip.tmp")
     files = (
         "README.md", "VERSION", "Start SRAM Wafer Studio.cmd", "requirements.txt", "defaults.json",
-        "app.py", "engine.py", "exports.py", "pattern_reports.py", "workbook_results.py", "workbook_settings.py",
+        "app.py", "engine.py", "exports.py", "pattern_reports.py", "workbook_results.py", "workbook_settings.py", "measurement.py",
+        "measurement/SRAM_Wafer_Measurement_v2.8.12.xlsm",
+        "examples/measurement/01.asc", "examples/measurement/01_step30.asc",
+        "examples/measurement/25.asc", "examples/measurement/lotB.asc",
         "web/app.js", "web/index.html", "web/style.css", "examples/sim128/Config_TNO.csv",
         "examples/sim128/SIM128_WT1.asc", "examples/sim128/SIM128_WT2.asc", "examples/sim128/SIM128_WT3.asc",
     )

@@ -5,8 +5,10 @@ settings.local.tmp
 Address_*/
 *.asc
 !examples/sim128/SIM128_WT[123].asc
+!examples/measurement/*.asc
 *.xlsx
 *.xlsm
+!measurement/SRAM_Wafer_Measurement_v2.8.12.xlsm
 *.pptx
 Analysis_*/
 releases/*.zip.tmp

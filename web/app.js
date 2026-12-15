@@ -1,9 +1,9 @@
 
 const $ = id => document.getElementById(id);
-const labels = {import:'Import ASC',maps:'Wafer Maps',data:'Data Inspection',correlation:'W/R Correlation',batch:'Batch export',settings:'TNO Configuration'};
+const labels = {import:'Import ASC',maps:'Wafer Maps',data:'Data Inspection',correlation:'W/R Correlation',batch:'Batch export',measurement:'Wafer Measurement',settings:'TNO Configuration'};
 const layers = {fail:'Fail BLK Count',wr:'W/R quadrants',loss:'Fail BLK / Loss',cat:'Cat Wafer Map',repair:'BL=0 Failure Analysis',vmin:'Chip Vmin Map'};
 const tables = {audit:'Missing BLK Address',address:'Fail Address',fbc:'BLK_FBC_Comparison',vmin:'Chip Vmin'};
-const s = {page:'import', files:[], batch:[], config:{}, mode:'FBC0', wt:1, pattern:'', layer:'fail', selected:null, vminJudge:null, block:null, blocks:[], mapStage:'wafer', detailPattern:null, detailChart:'fbc', viewPage:0, dataReturn:{page:'import',top:0}, targetAddress:null, demo:null, report:null, busy:false, last:null, versions:0, gridVersion:0, detailVersion:0, distributionVersion:0, distribution:null, correlationVersion:0, correlationSelection:null, correlationData:null, correlationDetailVersion:0, correlationContext:null};
+const s = {page:'import', files:[], batch:[], measurement:[], measurementFolder:null, config:{}, mode:'FBC0', wt:1, pattern:'', layer:'fail', selected:null, vminJudge:null, block:null, blocks:[], mapStage:'wafer', detailPattern:null, detailChart:'fbc', viewPage:0, dataReturn:{page:'import',top:0}, targetAddress:null, demo:null, report:null, busy:false, last:null, versions:0, gridVersion:0, detailVersion:0, distributionVersion:0, distribution:null, correlationVersion:0, correlationSelection:null, correlationData:null, correlationDetailVersion:0, correlationContext:null};
 const nfmt = new Intl.NumberFormat('en-US');
 const vfmt = v => v == null ? '—' : Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6}) + ' V';
 const vminfmt = (result,value=result?.voltage) => (result?.relation==='>='&&value!=null?'≥ ':'')+vfmt(value);
@@ -55,6 +55,7 @@ function navigate(page) {
     button.setAttribute('aria-current', selected ? 'page' : 'false');
   });
   $('breadcrumb').textContent = 'Workspace / ' + labels[page];
+  $('open-import').hidden = $('open-export').hidden = page === 'measurement';
   if (page === 'maps' && s.report) return Promise.all([refreshMap(),refreshDistribution()]);
   if (page === 'data' && s.report) return refreshTable();
   if (page === 'correlation') return refreshCorrelation();
@@ -69,12 +70,17 @@ $('data-back').onclick=safe(async()=>{
   await navigate(page);
   window.scrollTo(0,top);
 });
-function renderFiles(batch=false) {
-  const list = batch ? s.batch : s.files;
-  const id = batch ? 'batch-files' : 'full-files';
+function renderFiles(profile='full') {
+  const lists = {
+    full: [s.files, 'full-files', 'file-count'],
+    batch: [s.batch, 'batch-files', 'batch-count'],
+    measurement: [s.measurement, 'measurement-files', 'measurement-count']
+  };
+  const [list, id, count] = lists[profile];
   const container = $(id);
   container.classList.toggle('empty', !list.length);
-  $(batch ? 'batch-count' : 'file-count').textContent = list.length ? list.length + ' ASC files' : 'No files selected';
+  $(count).textContent = list.length ? list.length + ' ASC files' : 'No files selected';
+  if (profile === 'measurement') $('run-measurement').disabled = s.busy || !list.length;
   if (!list.length) return put(id, el('span', 'Select one or more .asc files'));
   put(id, ...list.map((path, i) => {
     const row = el('div', null, 'file-row');
@@ -82,7 +88,7 @@ function renderFiles(batch=false) {
     const description = el('div');
     description.append(el('span', name), el('br'), el('small', path));
     const remove = el('button','Remove','quiet'); remove.disabled = s.busy;
-    remove.onclick = () => { list.splice(i,1); renderFiles(batch); };
+    remove.onclick = () => { list.splice(i,1); renderFiles(profile); };
     row.append(el('b','ASC','file-icon'), description, remove); return row;
   }));
 }
@@ -92,19 +98,20 @@ function modes() {
 }
 function setBusy(value) {
   s.busy = value;
-  for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config']) $(id).disabled = value;
+  for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config','pick-measurement','measurement-config','measurement-demo','measurement-folder']) $(id).disabled = value;
   document.querySelectorAll('[data-pattern-export],#correlation-export').forEach(button=>{button.disabled=value;});
-  renderFiles(); renderFiles(true);
+  renderFiles(); renderFiles('batch'); renderFiles('measurement');
 }
-async function selectAsc(batch) {
+async function selectAsc(profile='full') {
   const data = await api('pick',{kind:'asc'});
   if (!data.paths.length) return;
-  if (batch) s.batch = [...new Set([...s.batch,...data.paths])];
-  else {
+  if (profile === 'full') {
     if (data.paths.length > 3) throw new Error('Full analysis supports up to 3 ASC files.');
     s.files = data.paths; s.demo = null; $('full-profile').textContent = 'Using the full-analysis TNO configuration';
+  } else {
+    s[profile] = [...new Set([...s[profile], ...data.paths])];
   }
-  renderFiles(batch);
+  renderFiles(profile);
 }
 const mapStages = {wafer:'map-layout',matrix:'distribution',detail:'block-detail'};
 function fitMapStage() {
@@ -173,7 +180,7 @@ function setReport(report) {
 function showPaths(output, warnings) {
   const block = el('section',null,'card paths');
   if (output.length) {
-    block.append(el('h2','Created '+output.length+' files'));
+    block.append(el('h2',output.length === 1 ? 'Created 1 file' : 'Created '+output.length+' files'));
     const list = el('ul');
     for(const path of output) list.append(el('li',path));
     block.append(list);
@@ -194,6 +201,9 @@ async function waitJob(kind) {
     if (result.working) { await new Promise(resolve=>setTimeout(resolve,350)); continue; }
     setBusy(false);
     if (kind === 'batch') put('batch-results',showPaths(result.output,result.warnings));
+    if (kind === 'measurement' && result.output.length) {
+      put('measurement-results',showPaths(result.output,result.warnings));
+    }
     if (['export','pattern-export'].includes(kind) && result.output.length) notice('Exported '+result.output.join('\n'));
     if (['analyze','reopen'].includes(kind) && !result.error && result.data) {
       setReport(result.data);
@@ -207,8 +217,25 @@ async function run(kind, data) {
   await api(kind,data);
   try { await waitJob(kind); } finally { setBusy(false); }
 }
-$('pick-full').onclick = safe(()=>selectAsc(false));
-$('pick-batch').onclick = safe(()=>selectAsc(true));
+$('pick-full').onclick = safe(()=>selectAsc());
+$('pick-batch').onclick = safe(()=>selectAsc('batch'));
+$('pick-measurement').onclick = safe(()=>selectAsc('measurement'));
+$('measurement-config').onclick = safe(()=>api('measurement-config', {}));
+$('measurement-demo').onclick = safe(async()=>{
+  const demo = await api('measurement-demo', {});
+  s.measurement = demo.paths;
+  renderFiles('measurement');
+});
+$('measurement-folder').onclick = safe(async()=>{
+  const choice = await api('pick',{kind:'folder'});
+  if (!choice.paths.length) return;
+  s.measurementFolder = choice.paths[0];
+  $('measurement-destination').textContent = s.measurementFolder;
+});
+$('run-measurement').onclick = safe(()=>{
+  put('measurement-results');
+  return run('measurement',{paths:s.measurement,folder:s.measurementFolder});
+});
 $('demo').onclick = safe(async ()=>{
   const demo = await api('demo',{mode:s.mode}); s.files = demo.paths; s.demo = demo.config;
   $('full-profile').textContent = 'Using the 128-Chip demo TNO configuration'; renderFiles();
@@ -1549,7 +1576,7 @@ $('save-config').onclick=safe(async()=>{
 });
 const initialize = safe(async () => {
   const settings=await api('settings');s.config=settings.settings;s.mode=s.config.full.mode;modes();$('tail-mode-hint').hidden=s.mode!=='FBC0-Tail';
-  renderFiles();renderFiles(true);
+  renderFiles();renderFiles('batch');renderFiles('measurement');
   const result=await api('status');s.last=result;
   if(result.data)setReport(result.data);
   if(result.working)await waitJob('analyze');

@@ -20,9 +20,11 @@ from workbook_settings import workbook_config
 from workbook_results import read_existing
 from exports import AUDIT_COLUMNS, MAPS, VMIN_COLUMNS, batch_name, compare_order, save_report, test_headers
 from pattern_reports import save_pattern_report
+from measurement import open_configuration, run_measurement
 
 HERE = Path(__file__).resolve().parent
 DEMO = HERE / "examples" / "sim128"
+MEASUREMENT_DEMO = HERE / "examples" / "measurement"
 SETTINGS = HERE / "defaults.json"
 PROFILES = HERE / "settings.local.json"
 LOCK = Lock()
@@ -53,7 +55,12 @@ def run_job(action, data):
     warnings, output = [], []
     wafer = None
     try:
-        if action == "reopen":
+        if action == "measurement":
+            path, summary = run_measurement(data["paths"], data.get("folder"), progress)
+            output.append(str(path))
+            warnings.extend(summary.splitlines()[1:])
+            progress(summary.splitlines()[0])
+        elif action == "reopen":
             wafer, warnings = read_existing(Path(data["path"]), progress)
             progress("Rechecking Excel Address and FBC data")
             wafer.map_stats
@@ -136,7 +143,8 @@ def run_job(action, data):
             if not full and not output:
                 raise ValueError("No wafer was successfully exported in this batch.")
         with LOCK:
-            STATE.update(working=False, message="Completed", output=output, warnings=warnings, error="")
+            STATE.update(working=False, message=STATE["message"] if action == "measurement" else "Completed",
+                         output=output, warnings=warnings, error="")
             if action in ("analyze", "reopen"):
                 STATE["wafer"] = wafer
     except Exception as exc:
@@ -307,6 +315,11 @@ class DesktopAPI:
                 return self._save_chart(data)
             if action == "pick":
                 return self._pick(data["kind"])
+            if action == "measurement-config":
+                open_configuration()
+                return {"opened": True}
+            if action == "measurement-demo":
+                return {"paths": [str(MEASUREMENT_DEMO / name) for name in ("01.asc", "01_step30.asc", "25.asc", "lotB.asc")]}
             if action == "demo":
                 return {"paths": [str(DEMO / f"SIM128_WT{i}.asc") for i in range(1, 4)],
                         "config": {"mode": data.get("mode", "FBC0"),
@@ -319,7 +332,7 @@ class DesktopAPI:
                 with LOCK:
                     save_settings(key, config)
                 return config.json()
-            if action not in ("analyze", "batch", "export", "reopen", "pattern-export"):
+            if action not in ("analyze", "batch", "export", "reopen", "pattern-export", "measurement"):
                 raise ValueError("Unknown operation.")
             with LOCK:
                 if STATE["working"]:

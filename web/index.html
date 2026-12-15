@@ -19,6 +19,7 @@
     <button class="nav" data-page="data"><span>▤</span>Data Inspection</button>
     <button class="nav" data-page="correlation"><span>⋮</span>W/R Correlation</button>
     <button class="nav" data-page="batch"><span>⇉</span>Batch export</button>
+    <button class="nav" data-page="measurement"><span>▥</span>Wafer Measurement</button>
     <button class="nav" data-page="settings"><span>⚙</span>TNO Configuration</button>
   </nav>
   <div class="aside-foot"><i></i> Local workspace</div>
@@ -123,6 +124,27 @@
     <div class="import-footer"><span id="batch-profile">Export using the batch TNO configuration to Address_YYYYMMDD in the source folder.</span><button id="run-batch" class="primary">Start batch export →</button></div>
   </div>
   <div id="batch-results"></div>
+</section>
+<section class="page" id="page-measurement" hidden>
+  <div class="heading"><h1>Wafer Measurement</h1><p>Measure current, FBC and VMIN across Lots and Wafers. Measurement v2.8.12 builds one combined report in desktop Excel.</p></div>
+  <div class="card import-card">
+    <div class="import-head">
+      <div><h2>ASC files</h2><p id="measurement-count">No files selected</p></div>
+      <div class="actions">
+        <button id="measurement-config" class="quiet" type="button">Open Config in Excel</button>
+        <button id="measurement-demo" class="quiet" type="button">Load demo</button>
+        <button id="pick-measurement" class="secondary" type="button">Select ASC</button>
+      </div>
+    </div>
+    <div id="measurement-files" class="file-list"></div>
+    <div class="import-footer">
+      <button id="measurement-folder" class="secondary" type="button">Choose output folder</button>
+      <span id="measurement-destination">Default: first ASC file’s folder</span>
+      <button id="run-measurement" class="primary" type="button" disabled>Generate Excel report</button>
+    </div>
+    <p class="tab-note">Save TNO, unit and wafer order changes in Excel before starting. If Excel requests macro approval, follow your organization’s policy and retry.</p>
+  </div>
+  <div id="measurement-results"></div>
 </section>
 <section class="page" id="page-settings" hidden>
   <div class="heading"><h1>TNO Configuration</h1><p>Function row order determines Vmin and Pattern boundaries. Set Stop Sign on the last station of each Pattern.</p></div>

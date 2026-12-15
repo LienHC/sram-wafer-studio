@@ -10,6 +10,16 @@
 
 `examples/sim128/` 包含 WT1～WT3 的合成 ASC 和對應的 TNO 設定，可在介面選「載入 128 芯片範例」試跑。
 
+## Wafer Measurement v2.8.12
+
+Studio 內的 **Wafer Measurement** 使用原版 Excel 引擎匯入 CURRENT、FCNTD（FBC）與 VMIN。可以一次選取多片 wafer 或多個 LOT，產生一份 Excel 活頁簿，保留 Index、wafer 明細、Maps、Lists 與 Records。LOT 依前六碼分組，WT 依各片的 STEP 分配。
+
+1. 選 **Open Config in Excel**，填寫目標 TNO、電流輸出單位、選填項目名稱和 wafer 順序。儲存後回到 Studio。
+2. 選 **Select ASC** 或 **Load demo**。可選擇輸出資料夾，預設使用第一份 ASC 所在資料夾。
+3. 選 **Generate Excel report**。詳細進度在 Excel 左下角，完成後 Excel 會開啟報表，Studio 也會顯示輸出路徑。若 Excel 提示巨集權限，依公司政策處理後重試。當 Excel 政策要求從活頁簿執行時，可在 **Open Config in Excel** 開啟後使用原版 **Import and Analyze**。
+
+此功能需要 Windows 與桌面版 Excel。套件內附的工作簿與模擬 ASC 來自原版 [SRAM Wafer Measurement v2.8.12](https://github.com/LienHC/sram-wafer-measurement/releases/tag/v2.8.12)。
+
 ## 操作
 
 1. **匯入 ASC** 選同一片 wafer 的 1～3 個檔案。優先採用檔名中的 WT1／WT2／WT3，只有 WT3 時就顯示 WT3。所有檔名皆無 WT 時按 STEP 補編號，混合命名無法唯一對應時請補齊檔名。需要試跑時可使用「載入 128 芯片範例」。
