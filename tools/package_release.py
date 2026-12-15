@@ -19,8 +19,7 @@ def main():
     draft = destination.with_suffix(".zip.tmp")
     files = (
         "README.md", "VERSION", "Start SRAM Wafer Studio.cmd", "requirements.txt", "defaults.json",
-        "app.py", "engine.py", "exports.py", "pattern_reports.py", "workbook_results.py", "workbook_settings.py", "measurement.py",
-        "measurement/SRAM_Wafer_Measurement_v2.8.12.xlsm",
+        "app.py", "engine.py", "exports.py", "pattern_reports.py", "workbook_results.py", "workbook_settings.py", "measurement.py", "measurement_report.py",
         "examples/measurement/01.asc", "examples/measurement/01_step30.asc",
         "examples/measurement/25.asc", "examples/measurement/lotB.asc",
         "web/app.js", "web/index.html", "web/style.css", "examples/sim128/Config_TNO.csv",

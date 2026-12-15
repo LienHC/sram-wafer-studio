@@ -98,8 +98,9 @@ function modes() {
 }
 function setBusy(value) {
   s.busy = value;
-  for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config','pick-measurement','measurement-config','measurement-demo','measurement-folder']) $(id).disabled = value;
+  for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config','pick-measurement','measurement-demo','measurement-folder']) $(id).disabled = value;
   document.querySelectorAll('[data-pattern-export],#correlation-export').forEach(button=>{button.disabled=value;});
+  for (const field of document.querySelectorAll('.measurement-config :is(input, select, button, textarea)')) field.disabled = value;
   renderFiles(); renderFiles('batch'); renderFiles('measurement');
 }
 async function selectAsc(profile='full') {
@@ -202,7 +203,11 @@ async function waitJob(kind) {
     setBusy(false);
     if (kind === 'batch') put('batch-results',showPaths(result.output,result.warnings));
     if (kind === 'measurement' && result.output.length) {
-      put('measurement-results',showPaths(result.output,result.warnings));
+      const block = showPaths(result.output,result.warnings);
+      const open = el('button','Open report','secondary');
+      open.onclick = safe(()=>api('measurement-open',{path:result.output[0]}));
+      block.append(open);
+      put('measurement-results',block);
     }
     if (['export','pattern-export'].includes(kind) && result.output.length) notice('Exported '+result.output.join('\n'));
     if (['analyze','reopen'].includes(kind) && !result.error && result.data) {
@@ -220,7 +225,73 @@ async function run(kind, data) {
 $('pick-full').onclick = safe(()=>selectAsc());
 $('pick-batch').onclick = safe(()=>selectAsc('batch'));
 $('pick-measurement').onclick = safe(()=>selectAsc('measurement'));
-$('measurement-config').onclick = safe(()=>api('measurement-config', {}));
+function renderMeasurementConfig() {
+  const config = s.config.measurement;
+  $('measurement-wafer-order').value = config.wafer_order.map(number=>'#'+String(number).padStart(2,'0')).join(', ');
+  put('measurement-rows',...config.rows.map((item,index)=>{
+    const row = el('tr');
+    for(const [key,title] of [['tno','TNO'],['unit','Current unit'],['name','Item name']]) {
+      const cell = el('td');
+      const field = el(key==='unit'?'select':'input');
+      field.setAttribute('aria-label',title+' '+(index+1));
+      field.disabled = s.busy;
+      if(key==='unit') options(field,{'':'Default (µA)',uA:'µA',mA:'mA'},item[key]);
+      else field.value = item[key] ?? '';
+      if(key==='tno') field.inputMode = 'numeric';
+      field.oninput = ()=>{item[key]=field.value;};
+      cell.append(field);
+      row.append(cell);
+    }
+    const actions = el('td');
+    const remove = el('button','Remove','quiet remove');
+    remove.setAttribute('aria-label','Remove TNO row '+(index+1));
+    remove.disabled = s.busy;
+    remove.onclick = ()=>{
+      config.rows.splice(index,1);
+      renderMeasurementRows();
+    };
+    actions.append(remove);
+    row.append(actions);
+    return row;
+  }));
+}
+function renderMeasurementRows() {
+  const order = $('measurement-wafer-order').value;
+  renderMeasurementConfig();
+  $('measurement-wafer-order').value = order;
+}
+function measurementSettings() {
+  return {rows:s.config.measurement.rows,wafer_order:$('measurement-wafer-order').value};
+}
+$('measurement-add').onclick = ()=>{
+  s.config.measurement.rows.push({tno:'',unit:'',name:''});
+  renderMeasurementRows();
+  $('measurement-rows').lastElementChild.querySelector('input').focus();
+};
+$('measurement-save').onclick = safe(async()=>{
+  s.config.measurement = await api('measurement-save',measurementSettings());
+  renderMeasurementConfig();
+  notice('Saved measurement TNO settings.');
+});
+async function applyMeasurementPaste(text) {
+  const result = await api('measurement-paste',{text});
+  s.config.measurement.rows = result.rows;
+  if(result.wafer_order.length) {
+    s.config.measurement.wafer_order = result.wafer_order;
+    renderMeasurementConfig();
+  } else {
+    renderMeasurementRows();
+  }
+  $('measurement-clipboard').value = '';
+  notice('Loaded '+result.rows.length+' TNO rows from Excel.');
+}
+$('measurement-paste').onclick = safe(()=>applyMeasurementPaste($('measurement-clipboard').value));
+$('measurement-rows').onpaste = safe(async event=>{
+  const text = event.clipboardData?.getData('text/plain');
+  if(s.busy || !text || !/[\t\n\r]/.test(text.replace(/[\r\n]+$/, ''))) return;
+  event.preventDefault();
+  await applyMeasurementPaste(text);
+});
 $('measurement-demo').onclick = safe(async()=>{
   const demo = await api('measurement-demo', {});
   s.measurement = demo.paths;
@@ -234,7 +305,8 @@ $('measurement-folder').onclick = safe(async()=>{
 });
 $('run-measurement').onclick = safe(()=>{
   put('measurement-results');
-  return run('measurement',{paths:s.measurement,folder:s.measurementFolder});
+  return run('measurement',{paths:s.measurement,folder:s.measurementFolder,
+    ...measurementSettings(),include_plots:$('measurement-plots').checked});
 });
 $('demo').onclick = safe(async ()=>{
   const demo = await api('demo',{mode:s.mode}); s.files = demo.paths; s.demo = demo.config;
@@ -1576,7 +1648,7 @@ $('save-config').onclick=safe(async()=>{
 });
 const initialize = safe(async () => {
   const settings=await api('settings');s.config=settings.settings;s.mode=s.config.full.mode;modes();$('tail-mode-hint').hidden=s.mode!=='FBC0-Tail';
-  renderFiles();renderFiles('batch');renderFiles('measurement');
+  renderFiles();renderFiles('batch');renderFiles('measurement');renderMeasurementConfig();
   const result=await api('status');s.last=result;
   if(result.data)setReport(result.data);
   if(result.working)await waitJob('analyze');

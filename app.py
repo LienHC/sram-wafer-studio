@@ -8,6 +8,7 @@ from itertools import islice
 from pathlib import Path
 from threading import Lock, Thread
 import json
+import os
 import re
 import base64
 import binascii
@@ -20,7 +21,7 @@ from workbook_settings import workbook_config
 from workbook_results import read_existing
 from exports import AUDIT_COLUMNS, MAPS, VMIN_COLUMNS, batch_name, compare_order, save_report, test_headers
 from pattern_reports import save_pattern_report
-from measurement import open_configuration, run_measurement
+from measurement import MeasurementConfig, paste_config, run_measurement
 
 HERE = Path(__file__).resolve().parent
 DEMO = HERE / "examples" / "sim128"
@@ -56,10 +57,11 @@ def run_job(action, data):
     wafer = None
     try:
         if action == "measurement":
-            path, summary = run_measurement(data["paths"], data.get("folder"), progress)
+            config = MeasurementConfig.create(data["rows"], data.get("wafer_order", ()))
+            path, summary = run_measurement(data["paths"], data.get("folder"), config, progress,
+                                            include_plots=bool(data.get("include_plots")))
             output.append(str(path))
-            warnings.extend(summary.splitlines()[1:])
-            progress(summary.splitlines()[0])
+            progress(summary)
         elif action == "reopen":
             wafer, warnings = read_existing(Path(data["path"]), progress)
             progress("Rechecking Excel Address and FBC data")
@@ -143,6 +145,8 @@ def run_job(action, data):
             if not full and not output:
                 raise ValueError("No wafer was successfully exported in this batch.")
         with LOCK:
+            if action == "measurement" and output:
+                STATE["measurement_report"] = output[0]
             STATE.update(working=False, message=STATE["message"] if action == "measurement" else "Completed",
                          output=output, warnings=warnings, error="")
             if action in ("analyze", "reopen"):
@@ -315,8 +319,20 @@ class DesktopAPI:
                 return self._save_chart(data)
             if action == "pick":
                 return self._pick(data["kind"])
-            if action == "measurement-config":
-                open_configuration()
+            if action == "measurement-paste":
+                return paste_config(data["text"])
+            if action == "measurement-save":
+                config = MeasurementConfig.create(data["rows"], data.get("wafer_order", ()))
+                with LOCK:
+                    save_settings("measurement", config)
+                return config.json()
+            if action == "measurement-open":
+                path = Path(data["path"])
+                with LOCK:
+                    current = STATE.get("measurement_report")
+                if str(path) != current or not path.is_file():
+                    raise ValueError("Generate a measurement report first.")
+                os.startfile(path)
                 return {"opened": True}
             if action == "measurement-demo":
                 return {"paths": [str(MEASUREMENT_DEMO / name) for name in ("01.asc", "01_step30.asc", "25.asc", "lotB.asc")]}

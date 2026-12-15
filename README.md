@@ -10,15 +10,16 @@
 
 `examples/sim128/` 包含 WT1～WT3 的合成 ASC 和對應的 TNO 設定，可在介面選「載入 128 芯片範例」試跑。
 
-## Wafer Measurement v2.8.12
+## Wafer Measurement
 
-Studio 內的 **Wafer Measurement** 使用原版 Excel 引擎匯入 CURRENT、FCNTD（FBC）與 VMIN。可以一次選取多片 wafer 或多個 LOT，產生一份 Excel 活頁簿，保留 Index、wafer 明細、Maps、Lists 與 Records。LOT 依前六碼分組，WT 依各片的 STEP 分配。
+Studio 直接以 Python 讀取 ASC 的 CURRENT、FCNTD（FBC）和 Vmin，輸出一份合併的 Excel 工作簿。支援多個 LOT 或 wafer，依 LOT 前六碼分組，依每片 wafer 的 STEP 分配 WT。報表含 Index、各片明細、Maps、Lists 和來源 Records。產生報表無需安裝 Excel 或啟用 VBA。
 
-1. 選 **Open Config in Excel**，填寫目標 TNO、電流輸出單位、選填項目名稱和 wafer 順序。儲存後回到 Studio。
-2. 選 **Select ASC** 或 **Load demo**。可選擇輸出資料夾，預設使用第一份 ASC 所在資料夾。
-3. 選 **Generate Excel report**。詳細進度在 Excel 左下角，完成後 Excel 會開啟報表，Studio 也會顯示輸出路徑。若 Excel 提示巨集權限，依公司政策處理後重試。當 Excel 政策要求從活頁簿執行時，可在 **Open Config in Excel** 開啟後使用原版 **Import and Analyze**。
+1. **Measurement TNOs** 可逐列新增、編輯或刪除。也可從 Excel 複製連續的 **TNO | Current unit | Item name** 欄，直接貼進 TNO 表，或貼到 **Paste from Excel** 並按 **Replace TNO rows**。可以包含欄名，也可以只貼 TNO 欄。電流單位與項目名稱可留白，預設以 µA 輸出電流。原版 Excel Config 的第 D 欄若有 wafer 排序，也可以一起貼上。
+2. **Save TNO settings** 可保存設定供下次使用。**Generate Excel report** 使用畫面上目前的設定。**Wafer order** 可留白（片號升冪）或填入如 #25, #01。
+3. 選 **Select ASC** 或 **Load demo**。按 **Generate Excel report**，可在 Studio 看到讀檔、建立報表和儲存進度。檔案預設寫到第一份 ASC 所在資料夾下的新版號子資料夾，完成後可以按 **Open report**。
+4. 勾選 **Include box plots** 可在 Lists 內一併建立各 wafer 的箱型圖。Map 色帶會依該表的有效數值自動產生，Index 提供活頁簿內跳轉連結。
 
-此功能需要 Windows 與桌面版 Excel。套件內附的工作簿與模擬 ASC 來自原版 [SRAM Wafer Measurement v2.8.12](https://github.com/LienHC/sram-wafer-measurement/releases/tag/v2.8.12)。
+ASC 欄位規則與合成範例源自 [SRAM Wafer Measurement v2.8.12](https://github.com/LienHC/sram-wafer-measurement/releases/tag/v2.8.12)。Studio 匯出標準 .xlsx。原版 Excel 的 Apply Colors 巨集由 Python 產生的色帶規則取代，箱型圖改由匯出時產生。
 
 ## 操作
 

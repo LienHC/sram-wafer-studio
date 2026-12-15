@@ -126,12 +126,11 @@
   <div id="batch-results"></div>
 </section>
 <section class="page" id="page-measurement" hidden>
-  <div class="heading"><h1>Wafer Measurement</h1><p>Measure current, FBC and VMIN across Lots and Wafers. Measurement v2.8.12 builds one combined report in desktop Excel.</p></div>
+  <div class="heading"><h1>Wafer Measurement</h1><p>Measure current, FBC and Vmin across lots and wafers in one Excel report.</p></div>
   <div class="card import-card">
     <div class="import-head">
       <div><h2>ASC files</h2><p id="measurement-count">No files selected</p></div>
       <div class="actions">
-        <button id="measurement-config" class="quiet" type="button">Open Config in Excel</button>
         <button id="measurement-demo" class="quiet" type="button">Load demo</button>
         <button id="pick-measurement" class="secondary" type="button">Select ASC</button>
       </div>
@@ -142,8 +141,30 @@
       <span id="measurement-destination">Default: first ASC file’s folder</span>
       <button id="run-measurement" class="primary" type="button" disabled>Generate Excel report</button>
     </div>
-    <p class="tab-note">Save TNO, unit and wafer order changes in Excel before starting. If Excel requests macro approval, follow your organization’s policy and retry.</p>
   </div>
+  <section class="card measurement-config">
+    <div class="toolbar">
+      <h2>Measurement TNOs</h2>
+      <button id="measurement-add" class="quiet" type="button">＋ Add row</button>
+      <button id="measurement-save" class="secondary" type="button">Save TNO settings</button>
+    </div>
+    <div class="table-scroll measurement-table">
+      <table class="config">
+        <thead><tr><th scope="col">TNO</th><th scope="col">Current unit</th><th scope="col">Item name</th><th scope="col">Edit</th></tr></thead>
+        <tbody id="measurement-rows"></tbody>
+      </table>
+    </div>
+    <div class="measurement-options">
+      <label>Wafer order <input id="measurement-wafer-order" placeholder="#01, #03, #02" type="text"></label>
+      <label><input id="measurement-plots" type="checkbox"> Include box plots</label>
+    </div>
+    <details class="measurement-paste">
+      <summary>Paste from Excel</summary>
+      <label for="measurement-clipboard">Copy consecutive Excel columns in this order: TNO, Current unit, Item name. Unit and name are optional. Pasting multiple cells into the TNO table also replaces its rows.</label>
+      <textarea id="measurement-clipboard" rows="4" spellcheck="false" aria-label="Excel cells to paste" placeholder="Paste Excel cells here"></textarea>
+      <button id="measurement-paste" class="secondary" type="button">Replace TNO rows</button>
+    </details>
+  </section>
   <div id="measurement-results"></div>
 </section>
 <section class="page" id="page-settings" hidden>

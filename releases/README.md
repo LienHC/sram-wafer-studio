@@ -1,11 +1,12 @@
 # Windows 桌面版
 
-[下載 SRAM Analysis Tool v1.8.8.zip](SRAM%20Analysis%20Tool%20v1.8.8.zip)
+[下載 SRAM Analysis Tool v1.8.9.zip](SRAM%20Analysis%20Tool%20v1.8.9.zip)
 
-v1.8.8 新增 **Wafer Measurement** 工作區，整合 SRAM Wafer Measurement v2.8.12。支援設定 TNO 後，在 Studio 選取多 LOT ASC 並透過原版 Excel 引擎匯入 CURRENT、FBC、VMIN，輸出一份合併報表。此功能需要桌面版 Excel，並依 Excel 的巨集安全設定執行。詳見 [操作說明](../README.md#wafer-measurement-v2812)。
+v1.8.9 將 **Wafer Measurement** 改為 Python 原生 ASC 匯入與 Excel 報表輸出。TNO 可在 Studio 編輯或從 Excel 整批貼上。支援多 LOT、WT 分組、Map、List、來源明細與選用箱型圖。詳見 [操作說明](../README.md#wafer-measurement)。
 
 保留版本：
 
+- [v1.8.8](SRAM%20Analysis%20Tool%20v1.8.8.zip)
 - [v1.8.7](SRAM%20Analysis%20Tool%20v1.8.7.zip)
 - [v1.8.6](SRAM%20Analysis%20Tool%20v1.8.6.zip)
 - [v1.8.5](SRAM%20Analysis%20Tool%20v1.8.5.zip)
