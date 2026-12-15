@@ -113,7 +113,10 @@ def run_job(action, data):
     warnings, output = [], []
     wafer = None
     try:
-        if action in ("lot-import", "measurement"):
+        if action == "lot-compact":
+            before, after = LOT_DB.compact(progress)
+            progress(f"Database compacted · {before / 1024**2:,.1f} MiB → {after / 1024**2:,.1f} MiB.")
+        elif action in ("lot-import", "measurement"):
             if action == "measurement":
                 archived = measurement_outputs(data, output, warnings)
             else:
@@ -214,7 +217,7 @@ def run_job(action, data):
         with LOCK:
             if action == "measurement" and output:
                 STATE["measurement_reports"] = output[:]
-            STATE.update(working=False, message=STATE["message"] if action in ("measurement", "lot-import") else "Completed",
+            STATE.update(working=False, message=STATE["message"] if action in ("measurement", "lot-import", "lot-compact") else "Completed",
                          output=output, warnings=warnings, error="")
             if action in ("analyze", "reopen"):
                 STATE["wafer"] = wafer
@@ -389,7 +392,8 @@ class DesktopAPI:
             if action == "pick":
                 return self._pick(data["kind"])
             if action == "lot-catalog":
-                return LOT_DB.catalog(data.get("lot"), key=data.get("key"), keys=data.get("keys"))
+                return LOT_DB.catalog(data.get("lot"), key=data.get("key"), keys=data.get("keys"),
+                                      details_only=bool(data.get("details_only")))
             if action == "lot-distribution":
                 return LOT_DB.analyze(data)
             if action == "lot-folder":
@@ -435,7 +439,7 @@ class DesktopAPI:
                 with LOCK:
                     save_settings(key, config)
                 return config.json()
-            if action not in ("analyze", "batch", "export", "reopen", "pattern-export", "measurement", "lot-import"):
+            if action not in ("analyze", "batch", "export", "reopen", "pattern-export", "measurement", "lot-import", "lot-compact"):
                 raise ValueError("Unknown operation.")
             with LOCK:
                 if STATE["working"]:
@@ -471,7 +475,7 @@ class DesktopAPI:
             scopes = [data]
         if scopes:
             targets = []
-            library = LOT_DB.catalog(keys=[scope["lot_key"] for scope in scopes])
+            library = LOT_DB.catalog(keys=[scope["lot_key"] for scope in scopes], details_only=True)
             available = defaultdict(set)
             for row in library["sources"]:
                 available[lot_key(row["lot"]), row["version"]].add(row["wafer"])

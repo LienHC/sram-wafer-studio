@@ -105,6 +105,7 @@ function setBusy(value) {
   for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config','measurement-demo']) $(id).disabled = value;
   document.querySelectorAll('[data-pattern-export],#correlation-export').forEach(button=>{button.disabled=value;});
   $('lot-import').disabled = value;
+  $('lot-compact').disabled = value || !lotState.lots.length;
   for (const field of document.querySelectorAll('.measurement-config :is(input, select, button, textarea)')) field.disabled = value;
   renderFiles(); renderFiles('batch'); renderFiles('measurement');
 }
@@ -943,7 +944,7 @@ async function exportChartImage(source,label,legend,format) {
   const result=await api('save-chart',{format,content,filename,...scope});
   if(!result.cancelled){
     notice(result.paths?.length>1?'Saved comparison to '+result.paths.length+' Lot folders · '+result.path:'Saved '+result.path);
-    if(s.page==='lot'&&scope.lot_scopes)await loadLotSelection();
+    if(s.page==='lot'&&scope.lot_scopes)await loadLotSelection(true);
   }
 }
 function chartExportActions(source,label,legend=()=>null) {

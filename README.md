@@ -31,6 +31,8 @@ ASC 欄位規則與合成範例源自 [SRAM Wafer Measurement v2.8.12](https://g
 
 Studio 的輸出統一存放於 **Lot_Data／Lot 前六碼／功能資料夾**。例如 FAX001 的量測報表放在 Wafer_Measurement，批次報表放在 Batch_Export，Fail Address 放在 Fail_Address，Wafer Map 簡報放在 Wafer_Maps_PPT，Lot 圖表放在 LOT_Charts。報表索引使用相對路徑，搬移 Lot_Data 後也能從 **Saved outputs** 開啟。v1.8.10／v1.8.11 的既有資料庫可直接讀取，首次寫入時會更新資料庫索引。Test Flow 設定也會隨 Lot_Data 一起搬移。
 
+新版無損壓縮資料庫中的 256-BLK 計數。既有資料庫可直接開啟。若要縮減既有的 lot.sqlite3，請在 **Lot Database → Compact database** 執行一次。Studio 會壓縮已儲存的計數並回收 SQLite 閒置頁面。原始 ASC、報表索引和量測值都會保留。整理過的資料庫請使用 v1.8.16 或更新版本開啟。
+
 更新 Studio 時先關閉視窗並解壓縮新版。將舊版旁的 **Lot_Data** 整個資料夾複製到新版 **Start SRAM Wafer Studio.cmd** 旁，再開啟 **Lot Database**。若新版已存了別的 Lot，請先備份新版的資料夾，複製會替換目的地資料庫。安裝 ZIP 只含程式和合成 ASC 範例，Lot 資料均保留在本機。
 
 ## 操作

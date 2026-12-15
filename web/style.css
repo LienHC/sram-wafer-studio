@@ -332,3 +332,4 @@ text.chart-fbc-axis,.chart-fbc-tick{fill:#9c5821;stroke:none}
 .lot-wafer-cards{display:grid;gap:7px}
 .lot-wafer-group{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:5px 0}
 .lot-wafer-group-name{min-width:147px;color:#385064;font-size:12px;font-weight:650}
+#lot-chart-updating{margin-left:auto;color:var(--muted);font-size:12px}

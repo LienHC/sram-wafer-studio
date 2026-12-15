@@ -131,6 +131,7 @@
     <div><h2>Data library</h2><p id="lot-location"></p></div>
     <div class="actions">
       <button class="quiet" id="measurement-demo" type="button">Load demo</button>
+      <button class="quiet" id="lot-compact" type="button" disabled>Compact database</button>
       <button class="quiet" id="lot-folder" type="button">Open data folder</button>
       <button class="primary" id="lot-import" type="button">Import ASC</button>
     </div>
@@ -193,6 +194,7 @@
       <label>Stage <select id="lot-step"></select></label>
       <label>TNO Index <select id="lot-series"></select></label>
       <label id="lot-blk-label" hidden>Block <select id="lot-blk"></select></label>
+      <span id="lot-chart-updating" role="status" hidden>Updating chart…</span>
     </div>
     <div id="lot-result" aria-live="polite"></div>
     <details class="card lot-source-list">

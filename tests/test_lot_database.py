@@ -4,8 +4,9 @@ import shutil
 import sqlite3
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
-from lot_database import LotDatabase
+from lot_database import LotDatabase, VECTOR, raw_vector
 
 
 def make_asc(path, data, *, lot="LOT900A", wafer=1, step=2):
@@ -181,3 +182,45 @@ class LotDatabaseTests(TestCase):
                 self.assertEqual([bin_["left"] for bin_ in bins], [bin_["left"] for bin_ in columns])
                 self.assertEqual(sum(bin_["count"] for bin_ in bins), 12)
                 self.assertEqual(batch["ecdf"][-1][1], 1)
+
+
+    def test_compact_existing_vectors_preserves_data_and_original_asc(self):
+        with TemporaryDirectory() as location:
+            root = Path(location)
+            db = LotDatabase(root / "Lot_Data")
+            vector = [0] * 255 + [99]
+            payload = " ".join(map(str, vector))
+            raw = make_asc(root / "legacy_WT1.asc", "".join(
+                f"TNO=350 DUT=9 X={x} Y=1 FBC BY BLK= {payload}\n" for x in range(120)))
+            source = db.import_file(raw, lambda _: None)["id"]
+            with db.connection() as sql:
+                self.assertLess(sql.execute("SELECT MAX(length(data)) FROM vectors").fetchone()[0], VECTOR.size)
+            with closing(sqlite3.connect(db.path)) as sql, sql:
+                rows = sql.execute("SELECT source,tno,x,y,data FROM vectors").fetchall()
+                sql.executemany("UPDATE vectors SET data=? WHERE source=? AND tno=? AND x=? AND y=?",
+                                ((raw_vector(data), sid, tno, x, y) for sid, tno, x, y, data in rows))
+                sql.execute("PRAGMA user_version=3")
+            spec = {"sources": [source], "tno": 350, "kind": "FBC by BLK", "blk": 255}
+            old = db.analyze(spec)
+            before, after = db.compact(lambda _: None)
+            self.assertLess(after, before)
+            self.assertEqual(db.analyze(spec), old)
+            self.assertEqual(old["stats"]["median"], 99)
+            restored = root / "export.asc"
+            db.export_original(source, restored)
+            self.assertEqual(restored.read_bytes(), raw.read_bytes())
+
+    def test_source_cache_reuses_measurements_across_wafer_selections(self):
+        with TemporaryDirectory() as location:
+            root = Path(location)
+            db = LotDatabase(root / "Lot_Data")
+            ids = []
+            for wafer in (1, 2):
+                raw = make_asc(root / f"wafer{wafer}_WT1.asc", f"TNO=500 X=1 Y=1 CURRENT={wafer} UA\n", wafer=wafer)
+                ids.append(db.import_file(raw, lambda _: None)["id"])
+            spec = {"sources": ids, "tno": 500, "kind": "CURRENT"}
+            self.assertEqual(db.analyze(spec)["stats"]["median"], 1.5)
+            with patch.object(db, "connection", wraps=db.connection) as connect:
+                self.assertEqual(db.analyze({**spec, "sources": ids[1:]})["stats"]["median"], 2)
+                self.assertEqual(db.analyze(spec)["stats"]["n"], 2)
+                connect.assert_not_called()

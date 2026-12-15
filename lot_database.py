@@ -1,11 +1,12 @@
 """Portable, local ASC archive and indexed Lot measurement distributions."""
 from bisect import bisect_right
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from contextlib import closing, contextmanager
-from itertools import accumulate
+from itertools import accumulate, groupby
 from pathlib import Path
 from struct import Struct
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from threading import Lock
 import gzip
 import hashlib
 import json
@@ -13,15 +14,17 @@ import math
 import os
 import re
 import sqlite3
+import zlib
 
 from engine import BLKS, identity, read_asc
 from measurement import MeasurementConfig, OVER_RANGE, Source, read_source
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 APP_ID = 0x5352414D
 CHUNK_SIZE = 1024 * 1024
 VECTOR = Struct(f"<{BLKS}Q")
+BLK_COUNT = Struct("<Q")
 OUTPUTS = {
     "measurement": "Wafer_Measurement", "full": "Full_Analysis", "address": "Fail_Address",
     "fbc": "Fail_BLK", "cat": "Cat_Map", "ppt": "Wafer_Maps_PPT", "batch": "Batch_Export",
@@ -79,6 +82,9 @@ class LotDatabase:
     def __init__(self, folder):
         self.folder = Path(folder)
         self.path = self.folder / "lot.sqlite3"
+        self._counts = OrderedDict()
+        self._counts_stamp = None
+        self._counts_lock = Lock()
 
     @contextmanager
     def connection(self, *, write=False):
@@ -94,7 +100,7 @@ class LotDatabase:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             app_id = db.execute("PRAGMA application_id").fetchone()[0]
             fresh = write and not (version or app_id) and not db.execute("SELECT 1 FROM sqlite_master").fetchone()
-            if not fresh and (app_id != APP_ID or version not in (1, 2, SCHEMA_VERSION)):
+            if not fresh and (app_id != APP_ID or version not in (1, 2, 3, SCHEMA_VERSION)):
                 raise ValueError(f"This Studio cannot open the Lot database format version {version}. "
                                  "Keep the original data folder and use a compatible Studio version.")
             if fresh:
@@ -104,7 +110,7 @@ class LotDatabase:
                         db.execute(sql)
                 db.execute(REPORT_SCHEMA)
                 db.execute(f"PRAGMA application_id={APP_ID}")
-            elif write and version < SCHEMA_VERSION:
+            elif write and version in (1, 2):
                 db.execute(SOURCE_SCHEMA.replace("sources (", "sources_v3 (", 1))
                 db.execute("INSERT INTO sources_v3 SELECT * FROM sources")
                 db.execute("DROP TABLE sources")
@@ -113,7 +119,9 @@ class LotDatabase:
                     db.execute(REPORT_SCHEMA)
                 else:
                     db.execute("ALTER TABLE reports ADD COLUMN version TEXT")
-            if write and (fresh or rebuild):
+            if write and version < SCHEMA_VERSION:
+                db.execute("CREATE INDEX IF NOT EXISTS source_lot_prefix ON sources(substr(upper(lot),1,6))")
+                db.execute("CREATE INDEX IF NOT EXISTS report_lot_prefix ON reports(lot_key)")
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 db.commit()
                 db.execute("PRAGMA foreign_keys=ON")
@@ -217,13 +225,13 @@ class LotDatabase:
                 series.add((tno, kind))
 
         def save_vector(chip, tno, line, values):
-            packed = VECTOR.pack(*values)
+            packed = pack_vector(VECTOR.pack(*values))
             cursor = db.execute("INSERT INTO vectors VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
                                 (file_id, tno, *chip, line, packed))
             if not cursor.rowcount:
                 stored = db.execute("SELECT data FROM vectors WHERE source=? AND tno=? AND x=? AND y=?",
                                     (file_id, tno, *chip)).fetchone()[0]
-                if stored != packed:
+                if raw_vector(stored) != raw_vector(packed):
                     raise ValueError(f"{snapshot.name}:{line}: conflicting FBC by BLK for TNO {tno}, chip {chip}.")
             series.add((tno, "FBC by BLK"))
 
@@ -235,6 +243,37 @@ class LotDatabase:
         db.executemany("INSERT INTO series VALUES (?,?,?)", ((file_id, tno, kind) for tno, kind in series))
         return sum(db.execute(f"SELECT count(*) FROM {table} WHERE source=?", (file_id,)).fetchone()[0]
                    for table in ("readings", "vectors"))
+
+    def compact(self, progress):
+        if not self.path.is_file():
+            raise ValueError("Import ASC files before compacting the database.")
+        before = self.path.stat().st_size
+        scanned = 0
+        progress("Compressing stored BLK measurements")
+        with self.connection(write=True) as db:
+            after_key = None
+            while True:
+                where = "WHERE length(data)=?"
+                if after_key:
+                    where += " AND (source,tno,x,y) > (?, ?, ?, ?)"
+                rows = db.execute("SELECT source,tno,x,y,data FROM vectors " + where +
+                                  " ORDER BY source,tno,x,y LIMIT 256", (VECTOR.size, *(after_key or ()))).fetchall()
+                if not rows:
+                    break
+                updates = []
+                for source, tno, x, y, data in rows:
+                    packed = pack_vector(data)
+                    if len(packed) < len(data):
+                        updates.append((packed, source, tno, x, y))
+                db.executemany("UPDATE vectors SET data=? WHERE source=? AND tno=? AND x=? AND y=?", updates)
+                after_key = tuple(rows[-1])[:4]
+                scanned += len(rows)
+                if scanned % 8192 == 0:
+                    progress(f"Compressing stored BLK measurements · {scanned:,} checked")
+        progress("Reclaiming unused SQLite pages")
+        with self.connection() as db:
+            db.execute("VACUUM")
+        return before, self.path.stat().st_size
 
     def output_folder(self, lot, kind):
         return self.folder / lot_component(lot) / OUTPUTS[kind]
@@ -264,29 +303,30 @@ class LotDatabase:
             raise ValueError("This output is no longer at its saved location.")
         return path
 
-    def catalog(self, lot=None, *, key=None, keys=None):
+    def catalog(self, lot=None, *, key=None, keys=None, details_only=False):
         result = {"folder": str(self.folder), "lots": [], "sources": [], "series": [], "outputs": [], "versions": []}
         if not self.path.is_file():
             return result
         with self.connection() as db:
-            lots = defaultdict(lambda: {"files": 0, "wafers": set(), "outputs": 0})
-            for row in db.execute("SELECT lot, wafer, version, count(*) AS files FROM sources GROUP BY lot, wafer, version"):
-                detail = lots[lot_key(row["lot"]), row["version"]]
-                detail["files"] += row["files"]
-                detail["wafers"].add(row["wafer"])
             schema = db.execute("PRAGMA user_version").fetchone()[0]
             has_reports = schema >= 2
             version_col = "version" if schema >= 3 else "NULL AS version"
-            result["versions"] = [row[0] for row in db.execute("SELECT DISTINCT version FROM sources ORDER BY version")]
-            if has_reports:
-                for row in db.execute(f"SELECT lot_key, wafers, {version_col} FROM reports"):
-                    detail = lots[row["lot_key"], row["version"]]
-                    detail["wafers"].update(json.loads(row["wafers"]))
-                    detail["outputs"] += 1
-            order = sorted(lots, key=lambda pair: (pair[0], pair[1] is None, pair[1] or ""))
-            result["lots"] = [{"lot": prefix, "version": version, "files": lots[prefix, version]["files"],
-                               "wafers": len(lots[prefix, version]["wafers"]), "outputs": lots[prefix, version]["outputs"]}
-                              for prefix, version in order]
+            if not details_only:
+                lots = defaultdict(lambda: {"files": 0, "wafers": set(), "outputs": 0})
+                for row in db.execute("SELECT lot, wafer, version, count(*) AS files FROM sources GROUP BY lot, wafer, version"):
+                    detail = lots[lot_key(row["lot"]), row["version"]]
+                    detail["files"] += row["files"]
+                    detail["wafers"].add(row["wafer"])
+                result["versions"] = [row[0] for row in db.execute("SELECT DISTINCT version FROM sources ORDER BY version")]
+                if has_reports:
+                    for row in db.execute(f"SELECT lot_key, wafers, {version_col} FROM reports"):
+                        detail = lots[row["lot_key"], row["version"]]
+                        detail["wafers"].update(json.loads(row["wafers"]))
+                        detail["outputs"] += 1
+                order = sorted(lots, key=lambda pair: (pair[0], pair[1] is None, pair[1] or ""))
+                result["lots"] = [{"lot": prefix, "version": version, "files": lots[prefix, version]["files"],
+                                   "wafers": len(lots[prefix, version]["wafers"]), "outputs": lots[prefix, version]["outputs"]}
+                                  for prefix, version in order]
             requested = [key] if key is not None else keys
             if lot is not None or requested:
                 requested = list(dict.fromkeys(lot_key(item) for item in (requested or [lot])))
@@ -349,6 +389,8 @@ class LotDatabase:
             ids = sorted({int(value) for value in query["sources"]})
             if not ids:
                 return distributions({}, {}, kind)
+            if wafer is None and step is None and query.get("wafers") is None and not query.get("version"):
+                return self._analyze_sources(ids, tno, kind, blk)
             conditions.append("s.id IN (SELECT value FROM json_each(?))")
             params.append(json.dumps(ids))
         else:
@@ -371,10 +413,69 @@ class LotDatabase:
             params.append(kind)
         filters = " AND ".join(conditions)
         with self.connection() as db:
-            rows = db.execute(f"SELECT s.*, d.{column} AS observation FROM sources s "
-                              f"JOIN {table} d ON d.source=s.id WHERE {filters}", params)
+            rows = db.execute(f"SELECT s.lot,s.version,s.wafer,s.step,s.wt,d.{column} AS observation "
+                              f"FROM sources s JOIN {table} d ON d.source=s.id WHERE {filters}", params)
             groups, excluded = build_groups(rows, kind, blk)
         return distributions(groups, excluded, kind)
+
+
+    def _analyze_sources(self, ids, tno, kind, blk):
+        stat = self.path.stat()
+        stamp = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        groups = defaultdict(Counter)
+        excluded = Counter()
+
+        def add(entry):
+            for key, counts in entry[0].items():
+                groups[key].update(counts)
+            excluded.update(entry[1])
+
+        missing = []
+        scope = (tno, kind, blk)
+        with self._counts_lock:
+            if self._counts_stamp != stamp:
+                self._counts.clear()
+                self._counts_stamp = stamp
+            for number in ids:
+                key = (number, scope)
+                if key in self._counts:
+                    add(self._counts[key])
+                    self._counts.move_to_end(key)
+                else:
+                    missing.append(number)
+        if missing:
+            vectors = kind == "FBC by BLK"
+            table, column = ("vectors", "data") if vectors else ("readings", "value")
+            kind_filter = "" if vectors else " AND d.kind=?"
+            params = [json.dumps(missing), tno] if vectors else [json.dumps(missing), tno, kind]
+            loaded = {}
+            with self.connection() as db:
+                rows = db.execute(f"SELECT s.id,s.lot,s.version,s.wafer,s.step,s.wt,d.{column} AS observation "
+                                  f"FROM sources s JOIN {table} d ON d.source=s.id "
+                                  f"WHERE s.id IN (SELECT value FROM json_each(?)) AND d.tno=?{kind_filter} ORDER BY s.id",
+                                  params)
+                for number, readings in groupby(rows, lambda row: row["id"]):
+                    loaded[number] = entry = build_groups(readings, kind, blk)
+                    add(entry)
+            with self._counts_lock:
+                if self._counts_stamp == stamp:
+                    for number in missing:
+                        entry = loaded.get(number, ({}, Counter()))
+                        if sum(len(counts) for counts in entry[0].values()) <= 4096:
+                            self._counts[number, scope] = entry
+                            self._counts.move_to_end((number, scope))
+                    while len(self._counts) > 96:
+                        self._counts.popitem(last=False)
+        return distributions(groups, excluded, kind)
+
+
+def pack_vector(data):
+    packed = zlib.compress(data, level=3)
+    return packed if len(packed) < VECTOR.size else data
+
+
+def raw_vector(data):
+    return data if len(data) == VECTOR.size else zlib.decompress(data)
 
 
 def label_source_wts(sources):
@@ -400,8 +501,8 @@ def build_groups(rows, kind, blk):
         group = groups.setdefault(key, Counter())
         value = row["observation"]
         if kind == "FBC by BLK":
-            values = VECTOR.unpack(value)
-            group.update(values if blk is None else (values[blk],))
+            data = raw_vector(value)
+            group.update(VECTOR.unpack(data) if blk is None else BLK_COUNT.unpack_from(data, blk * BLK_COUNT.size))
         elif value == OVER_RANGE:
             excluded["Overrange"] += 1
         elif kind == "VMIN" and value == 99.99:

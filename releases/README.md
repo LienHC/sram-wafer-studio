@@ -1,11 +1,12 @@
 # Windows 桌面版
 
-[下載 SRAM Analysis Tool v1.8.15.zip](SRAM%20Analysis%20Tool%20v1.8.15.zip)
+[下載 SRAM Analysis Tool v1.8.16.zip](SRAM%20Analysis%20Tool%20v1.8.16.zip)
 
-v1.8.15 支援同時選取多個 Lot 和 wafer 比較 Box plot、Histogram 與 ECDF，並修正 Alt／Shift 選取。比較圖可匯出 PNG 或 SVG。詳見 [操作說明](../README.md#lot-database)。
+v1.8.16 加入 256-BLK 計數無損壓縮和 Compact database。Lot／Wafer 選取可重用已讀取的資料，快速連點時優先查詢最後一次選取。詳見 [操作說明](../README.md#lot-database)。
 
 保留版本：
 
+- [v1.8.15](SRAM%20Analysis%20Tool%20v1.8.15.zip)
 - [v1.8.14](SRAM%20Analysis%20Tool%20v1.8.14.zip)
 - [v1.8.13](SRAM%20Analysis%20Tool%20v1.8.13.zip)
 - [v1.8.12](SRAM%20Analysis%20Tool%20v1.8.12.zip)
