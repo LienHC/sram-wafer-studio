@@ -8,18 +8,26 @@ from struct import Struct
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 import gzip
 import hashlib
+import json
 import math
 import os
+import re
 import sqlite3
 
 from engine import BLKS, identity, read_asc
 from measurement import OVER_RANGE, Source, read_source
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 APP_ID = 0x5352414D
 CHUNK_SIZE = 1024 * 1024
 VECTOR = Struct(f"<{BLKS}Q")
+OUTPUTS = {
+    "measurement": "Wafer_Measurement", "full": "Full_Analysis", "address": "Fail_Address",
+    "fbc": "Fail_BLK", "cat": "Cat_Map", "ppt": "Wafer_Maps_PPT", "batch": "Batch_Export",
+    "monitor": "WR_Correlation", "pattern": "Pattern_Details", "chart": "Charts",
+    "lot-chart": "LOT_Charts", "original": "Raw_ASC",
+}
 UNITS = {"CURRENT": "µA", "FBC": "bits / die", "VMIN": "V", "FBC by BLK": "bits / BLK"}
 SCHEMA = """
 CREATE TABLE sources (
@@ -47,6 +55,26 @@ CREATE TABLE series (
 """
 
 
+REPORT_SCHEMA = """CREATE TABLE reports (
+    id INTEGER PRIMARY KEY, lot_key TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
+    wafers TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)"""
+
+
+def lot_key(lot):
+    key = lot.strip()[:6].upper()
+    if not key:
+        raise ValueError("A LOT ID is required.")
+    return key
+
+
+def lot_component(lot):
+    leaf = re.sub(r"[^A-Z0-9_.-]", "_", lot_key(lot)).strip(".") or "_LOT"
+    if re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", leaf.split(".")[0]):
+        leaf = "_" + leaf
+    return leaf
+
+
 class LotDatabase:
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -68,11 +96,17 @@ class LotDatabase:
                 for sql in SCHEMA.strip().split(";"):
                     if sql.strip():
                         db.execute(sql)
+                db.execute(REPORT_SCHEMA)
                 db.execute(f"PRAGMA application_id={APP_ID}")
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 db.commit()
                 db.execute("BEGIN IMMEDIATE")
-            elif app_id != APP_ID or version != SCHEMA_VERSION:
+            elif write and app_id == APP_ID and version == 1:
+                db.execute(REPORT_SCHEMA)
+                db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+                db.commit()
+                db.execute("BEGIN IMMEDIATE")
+            elif app_id != APP_ID or version not in (1, SCHEMA_VERSION):
                 raise ValueError(f"This Studio cannot open the LOT database format version {version}. "
                                  "Keep the original data folder and use a compatible Studio version.")
             with db:
@@ -160,30 +194,72 @@ class LotDatabase:
         return sum(db.execute(f"SELECT count(*) FROM {table} WHERE source=?", (file_id,)).fetchone()[0]
                    for table in ("readings", "vectors"))
 
-    def catalog(self, lot=None):
-        result = {"folder": str(self.folder), "lots": [], "sources": [], "series": []}
+    def output_folder(self, lot, kind):
+        return self.folder / lot_component(lot) / OUTPUTS[kind]
+
+    def register_output(self, lot, kind, path, wafers):
+        path = Path(path).resolve()
+        relative = path.relative_to(self.output_folder(lot, kind).resolve())
+        if not relative.parts or not path.is_file():
+            raise ValueError("The output file is unavailable.")
+        stored = path.relative_to(self.folder.resolve()).as_posix()
+        with self.connection(write=True) as db:
+            db.execute("INSERT INTO reports(lot_key,kind,path,wafers) VALUES(?,?,?,?)",
+                       (lot_key(lot), kind, stored, json.dumps(sorted(set(wafers)))))
+
+    def output_file(self, file_id):
+        with self.connection() as db:
+            row = db.execute("SELECT path FROM reports WHERE id=?", (int(file_id),)).fetchone()
+        if row is None:
+            raise ValueError("Choose a saved output file.")
+        path = (self.folder / row["path"]).resolve()
+        if not path.is_relative_to(self.folder.resolve()) or not path.is_file():
+            raise ValueError("This output is no longer at its saved location.")
+        return path
+
+    def catalog(self, lot=None, *, key=None):
+        result = {"folder": str(self.folder), "lots": [], "sources": [], "series": [], "outputs": []}
         if not self.path.is_file():
             return result
         with self.connection() as db:
-            result["lots"] = [dict(row) for row in db.execute(
-                "SELECT lot, count(*) AS files, count(DISTINCT wafer) AS wafers FROM sources GROUP BY lot ORDER BY lot"
-            )]
-            if lot is not None:
+            lots = defaultdict(lambda: {"files": 0, "wafers": set(), "outputs": 0})
+            for row in db.execute("SELECT lot, wafer, count(*) AS files FROM sources GROUP BY lot, wafer"):
+                detail = lots[lot_key(row["lot"])]
+                detail["files"] += row["files"]
+                detail["wafers"].add(row["wafer"])
+            has_reports = db.execute("PRAGMA user_version").fetchone()[0] >= 2
+            if has_reports:
+                for row in db.execute("SELECT lot_key, wafers FROM reports"):
+                    detail = lots[row["lot_key"]]
+                    detail["wafers"].update(json.loads(row["wafers"]))
+                    detail["outputs"] += 1
+            result["lots"] = [{"lot": prefix, "files": info["files"], "wafers": len(info["wafers"]),
+                               "outputs": info["outputs"]} for prefix, info in sorted(lots.items())]
+            if lot is not None or key is not None:
+                where, value = ("substr(upper(lot),1,6)=?", lot_key(key)) if key is not None else ("lot=?", lot)
                 result["sources"] = [dict(row) for row in db.execute(
-                    "SELECT id,filename,wafer,step,wt,version,size FROM sources WHERE lot=? ORDER BY wafer,step", (lot,)
+                    "SELECT id,filename,lot,wafer,step,wt,version,size FROM sources WHERE " + where + " ORDER BY wafer,lot,step",
+                    (value,)
                 )]
                 result["series"] = [dict(row) for row in db.execute(
-                    "SELECT series.source, tno, kind FROM series JOIN sources ON sources.id=series.source "
-                    "WHERE lot=? ORDER BY tno,kind", (lot,)
+                    "SELECT series.source, tno, kind FROM series JOIN sources ON sources.id=series.source WHERE "
+                    + where + " ORDER BY tno,kind", (value,)
                 )]
+                if has_reports:
+                    result["outputs"] = [
+                        {**dict(row), "wafers": json.loads(row["wafers"]), "name": Path(row["path"]).name,
+                         "function": OUTPUTS[row["kind"]]}
+                        for row in db.execute("SELECT id,kind,path,wafers FROM reports WHERE lot_key=? ORDER BY id DESC",
+                                              (lot_key(key if key is not None else lot),))
+                    ]
         return result
 
-    def original_name(self, file_id):
+    def original_source(self, file_id):
         with self.connection() as db:
-            row = db.execute("SELECT filename FROM sources WHERE id=?", (int(file_id),)).fetchone()
+            row = db.execute("SELECT lot,wafer,step,filename FROM sources WHERE id=?", (int(file_id),)).fetchone()
             if row is None:
                 raise ValueError("Choose an imported ASC source.")
-            return row["filename"]
+            return dict(row)
 
     def export_original(self, file_id, path):
         draft = None
@@ -200,7 +276,7 @@ class LotDatabase:
                 draft.unlink(missing_ok=True)
 
     def analyze(self, query):
-        lot, tno, kind = query["lot"], int(query["tno"]), query["kind"]
+        key, tno, kind = query.get("key"), int(query["tno"]), query["kind"]
         if kind not in UNITS:
             raise ValueError("Choose a supported measurement.")
         wafer, step, blk = (int(query[key]) if query.get(key) not in ("", None) else None
@@ -208,8 +284,16 @@ class LotDatabase:
         if kind == "FBC by BLK" and blk is not None and not 0 <= blk < BLKS:
             raise ValueError("Choose a BLK between 0 and 255.")
         table, column = ("vectors", "data") if kind == "FBC by BLK" else ("readings", "value")
-        conditions = ["s.lot=?", "d.tno=?"]
-        params = [lot, tno]
+        conditions = ["substr(upper(s.lot),1,6)=?" if key is not None else "s.lot=?", "d.tno=?"]
+        params = [lot_key(key) if key is not None else query["lot"], tno]
+        if query.get("wafers") is not None:
+            if not isinstance(query["wafers"], list) or not query["wafers"]:
+                return distributions({}, {}, kind)
+            wafers = sorted({int(number) for number in query["wafers"]})
+            if not all(1 <= number <= 25 for number in wafers):
+                raise ValueError("Choose wafer IDs between 01 and 25.")
+            conditions.append("s.wafer IN (" + ",".join("?" for _ in wafers) + ")")
+            params.extend(wafers)
         for field, value in (("wafer", wafer), ("step", step)):
             if value is not None:
                 conditions.append(f"s.{field}=?")
@@ -232,7 +316,7 @@ def build_groups(rows, kind, blk):
         label = f"#{row['wafer']:02} · STEP {row['step']}"
         if row["wt"] is not None:
             label = f"#{row['wafer']:02} · WT{row['wt']} · STEP {row['step']}"
-        key = (row["wafer"], row["step"], label)
+        key = (row["lot"], row["wafer"], row["step"], label)
         group = groups.setdefault(key, Counter())
         value = row["observation"]
         if kind == "FBC by BLK":
@@ -306,7 +390,10 @@ def histogram(counts, stats, kind):
 def distributions(groups, excluded, kind):
     pooled = Counter()
     boxes = []
-    for (_, _, label), counts in sorted(groups.items()):
+    multiple_lots = len({lot for lot, _, _, _ in groups}) > 1
+    for (lot, _, _, label), counts in sorted(groups.items(), key=lambda group: group[0][1:]):
+        if multiple_lots:
+            label = f"{lot} {label}"
         if counts:
             pooled.update(counts)
             boxes.append({"label": label, **describe(counts)})

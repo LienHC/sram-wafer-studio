@@ -260,7 +260,7 @@ text.chart-fbc-axis,.chart-fbc-tick{fill:#9c5821;stroke:none}
 
 .chart-export-actions{display:flex;justify-content:flex-end;gap:6px;padding:5px 8px;flex-wrap:wrap}.chart-export-actions button{font-size:12px;white-space:nowrap}
 
-#measurement-folder{margin-left:0}#measurement-destination{min-width:0;overflow-wrap:anywhere;flex:1 1 160px}#measurement-results{max-width:1000px}
+#measurement-results{max-width:1000px}
 
 .measurement-config h2{margin:0 auto 0 0;font-size:15px}
 .measurement-table{max-height:300px;overflow:auto}
@@ -294,3 +294,22 @@ text.chart-fbc-axis,.chart-fbc-tick{fill:#9c5821;stroke:none}
 .lot-metrics div{display:grid;gap:4px;padding:5px 9px;border-left:2px solid #B6D7D2}
 .lot-metrics span{font-size:12px;color:var(--muted)}
 .lot-metrics strong{font-size:17px;color:#193950}
+
+.lot-picker{--lot-hue:170;padding:13px 15px}
+.lot-cards,.lot-wafer-cards{display:flex;flex-wrap:wrap;gap:8px}
+.lot-card{display:grid;gap:5px;text-align:left;min-width:132px;padding:10px 12px;color:#233e51;background:hsl(var(--lot-hue) 47% 96%);border:1px solid hsl(var(--lot-hue) 32% 82%);border-radius:7px}
+.lot-card strong{font-size:18px;letter-spacing:.01em}
+.lot-card span{font-size:11px;color:#50687a}
+.lot-card[aria-pressed=true]{background:hsl(var(--lot-hue) 55% 89%);border-color:hsl(var(--lot-hue) 50% 40%);box-shadow:inset 0 -3px hsl(var(--lot-hue) 50% 36%)}
+.lot-wafer-scope{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.lot-wafer-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.lot-wafer-head>div{display:flex;align-items:baseline;gap:8px}
+.lot-wafer-head h2{font-size:13px;margin:0}
+.lot-wafer-head span,.lot-key-hint{color:var(--muted);font-size:11px}
+.lot-wafer{min-width:56px;padding:7px 8px;color:#233e51;border:1px solid #d3dce2;background:#fff;font-variant-numeric:tabular-nums}
+.lot-wafer[aria-pressed=true]{color:#172e3d;background:hsl(var(--lot-hue) 54% 87%);border-color:hsl(var(--lot-hue) 37% 59%);font-weight:700}
+.lot-wafer[aria-pressed=false]{color:#697b8a;background:#f3f6f8}
+.lot-card:focus-visible,.lot-wafer:focus-visible{outline:2px solid #24495f;outline-offset:2px}
+.lot-key-hint{margin:8px 0 0}
+.lot-key-hint kbd{font:inherit;font-weight:650;color:#304e63}
+#measurement-results li .secondary{margin:5px 0 5px 8px}

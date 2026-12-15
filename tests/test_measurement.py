@@ -7,6 +7,7 @@ from zipfile import ZipFile
 from openpyxl import load_workbook
 
 import app
+from lot_database import LotDatabase
 from measurement import MeasurementConfig, paste_config, run_measurement
 
 
@@ -73,14 +74,21 @@ class MeasurementTests(TestCase):
                 finally:
                     book.close()
 
-    def test_measurement_does_not_replace_active_wafer(self):
+    def test_measurement_archives_asc_and_indexes_one_output_per_lot(self):
         wafer = object()
         state = {"wafer": wafer}
-        with patch.object(app, "STATE", state), patch.object(app, "run_measurement") as run:
-            run.return_value = (Path("report.xlsx"), "1 report / 2 files")
-            app.run_job("measurement", {"paths": ["a.asc", "b.asc"], "folder": "reports", "rows": [{"tno": 500}]})
-            run.assert_called_once_with(["a.asc", "b.asc"], "reports", MeasurementConfig.create([{"tno": 500}]),
-                                        app.progress, include_plots=False)
-        self.assertIs(state["wafer"], wafer)
-        self.assertEqual(state["output"], ["report.xlsx"])
-        self.assertEqual(state["message"], "1 report / 2 files")
+        with TemporaryDirectory() as location:
+            db = LotDatabase(Path(location) / "Lot_Data")
+            with patch.object(app, "STATE", state), patch.object(app, "LOT_DB", db):
+                app.run_job("measurement", {"paths": [str(DEMO / name) for name in ("01.asc", "25.asc", "lotB.asc")],
+                                            "rows": [{"tno": 500}]})
+            self.assertEqual(state["error"], "")
+            self.assertIs(state["wafer"], wafer)
+            self.assertEqual(len(state["output"]), 2)
+            for key, wafers in (("DEMO.A", [1, 25]), ("DEMO.B", [1])):
+                item = db.catalog(key=key)["outputs"][0]
+                file = db.output_file(item["id"])
+                self.assertIn(str(file), state["measurement_reports"])
+                self.assertTrue(file.is_relative_to(db.folder / key / "Wafer_Measurement"))
+                self.assertEqual(item["wafers"], wafers)
+                self.assertEqual(len(db.catalog(key=key)["sources"]), len(wafers))

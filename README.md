@@ -12,32 +12,34 @@
 
 ## Wafer Measurement
 
-Studio 直接以 Python 讀取 ASC 的 CURRENT、FCNTD（FBC）和 Vmin，輸出一份合併的 Excel 工作簿。支援多個 LOT 或 wafer，依 LOT 前六碼分組，依每片 wafer 的 STEP 分配 WT。報表含 Index、各片明細、Maps、Lists 和來源 Records。產生報表無需安裝 Excel 或啟用 VBA。
+Studio 直接以 Python 讀取 ASC 的 CURRENT、FCNTD（FBC）和 Vmin，同一個 LOT 前六碼輸出一份合併的 Excel 工作簿。可一次匯入多個 LOT 或 wafer，依每片 wafer 的 STEP 分配 WT。報表含 Index、各片明細、Maps、Lists 和來源 Records。產生報表無需安裝 Excel 或啟用 VBA。
 
 1. **Measurement TNOs** 可逐列新增、編輯或刪除。也可從 Excel 複製連續的 **TNO | Current unit | Item name** 欄，直接貼進 TNO 表，或貼到 **Paste from Excel** 並按 **Replace TNO rows**。可以包含欄名，也可以只貼 TNO 欄。電流單位與項目名稱可留白，預設以 µA 輸出電流。原版 Excel Config 的第 D 欄若有 wafer 排序，也可以一起貼上。
 2. **Save TNO settings** 可保存設定供下次使用。**Generate Excel report** 使用畫面上目前的設定。**Wafer order** 可留白（片號升冪）或填入如 #25, #01。
-3. 選 **Select ASC** 或 **Load demo**。按 **Generate Excel report**，可在 Studio 看到讀檔、建立報表和儲存進度。檔案預設寫到第一份 ASC 所在資料夾下的新版號子資料夾，完成後可以按 **Open report**。
+3. 選 **Select ASC** 或 **Load demo**。按 **Generate Excel report**，可在 Studio 看到讀檔、建立報表和儲存進度。檔案自動寫入 Lot_Data／LOT 前六碼／Wafer_Measurement。原始 ASC 與可解析的量測值會一併匯入資料庫，報表可由 **Open report** 或 **LOT Database → Saved outputs** 開啟。若 ASC 無法納入資料庫，Studio 會顯示匯入診斷。
 4. 勾選 **Include box plots** 可在 Lists 內一併建立各 wafer 的箱型圖。Map 色帶會依該表的有效數值自動產生，Index 提供活頁簿內跳轉連結。
 
 ASC 欄位規則與合成範例源自 [SRAM Wafer Measurement v2.8.12](https://github.com/LienHC/sram-wafer-measurement/releases/tag/v2.8.12)。Studio 匯出標準 .xlsx。原版 Excel 的 Apply Colors 巨集由 Python 產生的色帶規則取代，箱型圖改由匯出時產生。
 
 ## LOT Database
 
-在 **LOT Database → Import ASC** 選擇一份 ASC。Studio 把原始檔和可分析的數值儲存在啟動程式旁的 **Lot_Data/lot.sqlite3**。可以依完整 LOT、wafer、STEP 和 TNO 查詢已匯入的資料。來源檔名含 WT 時，介面會在 STEP 旁顯示 WT。**ASC sources → Export original** 可以還原原始檔。
+在 **LOT Database → Import ASC** 選擇一份 ASC。Studio 把原始檔和可分析的數值儲存在啟動程式旁的 **Lot_Data/lot.sqlite3**。上方大卡片為 LOT 前六碼。選一個 LOT 後，下方用同組顏色顯示該 LOT 的 wafer 卡片，預設全部選取。Alt＋點擊可排除或加回單片，Shift＋點擊可清除原本的選取並只保留點到的 wafer。要加選其他 wafer 可再點擊對應卡片。卡片選取會同步篩選圖表、ASC 來源及已儲存的輸出。來源檔名含 WT 時，介面會在 STEP 旁顯示 WT。**ASC sources → Export original** 可以還原原始檔到該 LOT 的 Raw_ASC。
 
 - **Current** 統一為 µA，**Vmin** 統一為 V。**Fail Bit Count** 使用 FCNTD。**FBC by BLK** 可以看所有 BLK 或指定 BLK0～BLK255。有效的零值會計入統計。Vmin 的 Pass 代碼、缺值和電流過量程另外計數。
 - **Box plot** 依 wafer／STEP 顯示中位數、四分位數與 1.5 × IQR 的離群點。**Histogram** 顯示頻數，電流至少有 8 筆及 4 個不同值且標準差大於零時，會加上描述用的高斯擬合曲線。**ECDF** 顯示各數值以下的累積比例。圖表可匯出 PNG 或 SVG。
 - 已存在的相同 ASC 會依 SHA-256 跳過。若同一完整 LOT／wafer／STEP 有內容不同的來源，Studio 會保留先前匯入的檔案並提示。若 ASC 只有 Fail Address 等非數值分布資料，仍可保存及還原原檔。
+
+Studio 的輸出統一存放於 **Lot_Data／LOT 前六碼／功能資料夾**。例如 FAX001 的量測報表放在 Wafer_Measurement，批次報表放在 Batch_Export，Fail Address 放在 Fail_Address，Wafer Map 簡報放在 Wafer_Maps_PPT，LOT 圖表放在 LOT_Charts。報表索引使用相對路徑，搬移 Lot_Data 後也能從 **Saved outputs** 開啟。v1.8.10 的既有資料庫可直接讀取，首次寫入新版輸出時會擴充報表索引。
 
 更新 Studio 時先關閉視窗並解壓縮新版。將舊版旁的 **Lot_Data** 整個資料夾複製到新版 **Start SRAM Wafer Studio.cmd** 旁，再開啟 **LOT Database**。若新版已存了別的 LOT，請先備份新版的資料夾，複製會替換目的地資料庫。安裝 ZIP 只含程式和合成 ASC 範例，LOT 資料均保留在本機。
 
 ## 操作
 
 1. **匯入 ASC** 選同一片 wafer 的 1～3 個檔案。優先採用檔名中的 WT1／WT2／WT3，只有 WT3 時就顯示 WT3。所有檔名皆無 WT 時按 STEP 補編號，混合命名無法唯一對應時請補齊檔名。需要試跑時可使用「載入 128 芯片範例」。
-2. **Wafer Maps** 可切換已匯入的 WT 和 Pattern。Wafer 的 X/Y 分布區維持等寬高。點選 Chip 可展開 16 × 16 BLK 矩陣，窄視窗可水平捲動。上方可切換 Wafer Map、256 BLK、BLK 明細，並直接切換 WT。矩陣的 Pass 以綠色顯示。點 BLK 後，可在同一張 FBC 圖上按電壓由高到低比較 Scan 和 March，各 Function 保留各自的原始柱值。切換 Pattern 可查看對應的 90% 累積曲線及地址匹配。Function 匹配顯示 Config 電壓。同一 WT 的 BLK 若 Scan Pass、March Fail，點選後會直接展開 March 的 Function sweep。 圖表標籤使用英文。在明細可切換 FBC 與 W/R Match。W/R Match 依電壓堆疊 Read only、Write only、Write & Read、No monitor hit，只計入原始資料有輸出的 Function Fail Address，同一個電壓的重複 Address 只計一次。PDF、PNG、Excel 也包含 Scan／March 合併 FBC 圖及 W/R Match 圖。Hard Fail 明細列出各 WT 實際觸發的 TNO、電壓與 FBC。矩陣用紅色粗體標出目前 Chip、WT 下 Scan 和 March 各自最高的有效 Vmin，同值 BLK 一併標記。 Scan 和 March 的最差電壓相同時，兩者都標示紅色粗體。同一 BLK 同時符合兩者時，格內直接顯示共用電壓。 選定 Pattern 後可匯出向量 PDF、300 dpi PNG 或含可編輯圖表、數據和地址匹配的 Excel。選擇目的地後，檔案寫入其中的 `Analysis_YYYYMMDD/`。
+2. **Wafer Maps** 可切換已匯入的 WT 和 Pattern。Wafer 的 X/Y 分布區維持等寬高。點選 Chip 可展開 16 × 16 BLK 矩陣，窄視窗可水平捲動。上方可切換 Wafer Map、256 BLK、BLK 明細，並直接切換 WT。矩陣的 Pass 以綠色顯示。點 BLK 後，可在同一張 FBC 圖上按電壓由高到低比較 Scan 和 March，各 Function 保留各自的原始柱值。切換 Pattern 可查看對應的 90% 累積曲線及地址匹配。Function 匹配顯示 Config 電壓。同一 WT 的 BLK 若 Scan Pass、March Fail，點選後會直接展開 March 的 Function sweep。 圖表標籤使用英文。在明細可切換 FBC 與 W/R Match。W/R Match 依電壓堆疊 Read only、Write only、Write & Read、No monitor hit，只計入原始資料有輸出的 Function Fail Address，同一個電壓的重複 Address 只計一次。PDF、PNG、Excel 也包含 Scan／March 合併 FBC 圖及 W/R Match 圖。Hard Fail 明細列出各 WT 實際觸發的 TNO、電壓與 FBC。矩陣用紅色粗體標出目前 Chip、WT 下 Scan 和 March 各自最高的有效 Vmin，同值 BLK 一併標記。 Scan 和 March 的最差電壓相同時，兩者都標示紅色粗體。同一 BLK 同時符合兩者時，格內直接顯示共用電壓。 選定 Pattern 後可匯出向量 PDF、300 dpi PNG 或含可編輯圖表、數據和地址匹配的 Excel。檔案自動寫入該 LOT 的 Pattern_Details 日期子資料夾。
 3. **資料核對** 可切換 Fail Address、BLK_FBC_Comparison、Missing BLK Address 和 Chip Vmin。Chip 選取連動資料核對範圍。Fail Address 的表頭固定在資料區上方。上下捲動時只移動資料列，左右捲動時表頭與資料同步，X、Y、BLK、WL、BL、IO、Cat. 保留在左側。「返回上一頁」會回到進入資料核對前的畫面與位置。
 4. **匯出報表** 可選「完整 Excel 報表（原版版面）」匯出 Config、Fail Address、FBC 對照、含導覽連結的 Wafer Maps 及選定 Chip 的 256 BLK 分布。也可分別匯出 Address、FBC、Cat Map，或輸出整組圖片寬 37 公分的 PowerPoint。
-5. **批次匯出** 可選不同 Lot／Wafer。依完整 LOT 和 WNO 分組；檔名使用前六碼 LOT、Wafer、檔名 WT 標記、ASC 版本及匯出日期。每片只輸出 Cat Wafer Map、Fail Address、Fail BLK 到來源資料夾下的 Address_日期。
+5. **批次匯出** 可選不同 Lot／Wafer。依完整 LOT 和 WNO 分組；檔名使用前六碼 LOT、Wafer、檔名 WT 標記、ASC 版本及匯出日期。每片只輸出 Cat Wafer Map、Fail Address、Fail BLK 到該 LOT 的 Batch_Export。
 6. **TNO 設定** 內的完整版和批次版各自儲存，初始值來自已發佈的 v13.1 與 v1.6。可匯入含 Config 工作表的 Excel 或 CSV，並調整列順序。
 
 ### 256 BLK 與 W/R 相關性

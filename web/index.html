@@ -122,7 +122,7 @@
   <div class="card import-card">
     <div class="import-head"><div><h2>ASC files</h2><p id="batch-count">No files selected</p></div><button id="pick-batch" class="secondary">Select ASC</button></div>
     <div id="batch-files" class="file-list"></div>
-    <div class="import-footer"><span id="batch-profile">Export using the batch TNO configuration to Address_YYYYMMDD in the source folder.</span><button id="run-batch" class="primary">Start batch export →</button></div>
+    <div class="import-footer"><span id="batch-profile">Exports are saved in Lot_Data under each LOT’s Batch_Export folder.</span><button id="run-batch" class="primary">Start batch export →</button></div>
   </div>
   <div id="batch-results"></div>
 </section>
@@ -138,8 +138,7 @@
     </div>
     <div id="measurement-files" class="file-list"></div>
     <div class="import-footer">
-      <button id="measurement-folder" class="secondary" type="button">Choose output folder</button>
-      <span id="measurement-destination">Default: first ASC file’s folder</span>
+      <span>Reports are saved in Lot_Data under each LOT’s Wafer_Measurement folder.</span>
       <button id="run-measurement" class="primary" type="button" disabled>Generate Excel report</button>
     </div>
   </div>
@@ -179,14 +178,27 @@
   </section>
   <p class="card empty" id="lot-empty">Import an ASC file to start your LOT library.</p>
   <div id="lot-workspace" hidden>
+    <section class="card lot-picker" aria-label="LOT and wafers">
+      <div class="lot-cards" id="lot-cards" role="group" aria-label="LOT IDs"></div>
+      <div class="lot-wafer-scope" id="lot-scope" hidden>
+        <div class="lot-wafer-head">
+          <div><h2>Wafers</h2><span id="lot-wafer-count"></span></div>
+          <button class="secondary" id="lot-all-wafers" type="button">Select all</button>
+        </div>
+        <div class="lot-wafer-cards" id="lot-wafer-cards" role="group" aria-label="Wafer IDs"></div>
+        <p class="lot-key-hint"><kbd>Alt</kbd> + click to exclude or restore a wafer. <kbd>Shift</kbd> + click to select only that wafer.</p>
+      </div>
+    </section>
     <div class="card toolbar lot-controls">
-      <label>LOT <select id="lot-key"></select></label>
-      <label>Wafer <select id="lot-wafer"></select></label>
       <label>Stage <select id="lot-step"></select></label>
       <label>Measurement <select id="lot-series"></select></label>
       <label id="lot-blk-label" hidden>Block <select id="lot-blk"></select></label>
     </div>
     <div id="lot-result" aria-live="polite"></div>
+    <details class="card lot-source-list">
+      <summary>Saved outputs</summary>
+      <div id="lot-outputs"></div>
+    </details>
     <details class="card lot-source-list">
       <summary>ASC sources</summary>
       <div id="lot-sources"></div>

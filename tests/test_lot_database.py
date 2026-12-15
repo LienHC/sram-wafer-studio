@@ -90,3 +90,28 @@ class LotDatabaseTests(TestCase):
                 check.execute("PRAGMA user_version=999")
             with self.assertRaisesRegex(ValueError, "format version 999"):
                 db.catalog()
+
+
+    def test_legacy_database_and_prefix_wafer_selection(self):
+        with TemporaryDirectory() as location:
+            root = Path(location)
+            db = LotDatabase(root / "Lot_Data")
+            for lot, wafer, value in (("FAX001AA", 1, 10), ("FAX001BB", 2, 40), ("FAX002AA", 2, 90)):
+                source = make_asc(root / (lot + ".asc"), f"TNO=500 X=1 Y=2 CURRENT={value} UA\n",
+                                  lot=lot, wafer=wafer)
+                db.import_file(source, lambda _: None)
+            with closing(sqlite3.connect(db.path)) as sql:
+                sql.executescript("DROP TABLE reports; PRAGMA user_version=1;")
+            self.assertEqual(len(db.catalog(key="FAX001")["sources"]), 2)
+            folder = db.output_folder("FAX001AA", "address")
+            folder.mkdir(parents=True)
+            file = folder / "report.xlsx"
+            file.write_bytes(b"test report")
+            db.register_output("FAX001AA", "address", file, [1])
+            self.assertEqual(db.catalog(key="FAX001")["outputs"][0]["wafers"], [1])
+            self.assertEqual(db.analyze({"key": "FAX001", "wafers": [2], "tno": 500, "kind": "CURRENT"})["stats"]["median"], 40)
+            self.assertEqual(db.analyze({"key": "FAX002", "wafers": [2], "tno": 500, "kind": "CURRENT"})["stats"]["median"], 90)
+            copied = LotDatabase(root / "new" / "Lot_Data")
+            shutil.copytree(db.folder, copied.folder)
+            entry = copied.catalog(key="FAX001")["outputs"][0]
+            self.assertEqual(copied.output_file(entry["id"]).read_bytes(), b"test report")

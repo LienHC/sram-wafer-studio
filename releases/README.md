@@ -1,11 +1,12 @@
 # Windows 桌面版
 
-[下載 SRAM Analysis Tool v1.8.10.zip](SRAM%20Analysis%20Tool%20v1.8.10.zip)
+[下載 SRAM Analysis Tool v1.8.11.zip](SRAM%20Analysis%20Tool%20v1.8.11.zip)
 
-v1.8.10 加入 **LOT Database**。原始 ASC 和解析數值保存於本機 Lot_Data，提供 LOT／wafer／STEP／TNO 篩選、箱型圖、頻數圖、高斯擬合及 ECDF，並可匯出圖表和原始檔。詳見 [操作說明](../README.md#lot-database)。
+v1.8.11 將 Studio 輸出集中到 Lot_Data，按 LOT 前六碼及功能分資料夾。Wafer Measurement 自動建立每個 LOT 的報表和資料庫索引。LOT Database 提供 LOT／Wafer 卡片及 Alt／Shift 篩選。詳見 [操作說明](../README.md#lot-database)。
 
 保留版本：
 
+- [v1.8.10](SRAM%20Analysis%20Tool%20v1.8.10.zip)
 - [v1.8.9](SRAM%20Analysis%20Tool%20v1.8.9.zip)
 - [v1.8.8](SRAM%20Analysis%20Tool%20v1.8.8.zip)
 - [v1.8.7](SRAM%20Analysis%20Tool%20v1.8.7.zip)

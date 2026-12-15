@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const labels = {import:'Import ASC',maps:'Wafer Maps',data:'Data Inspection',correlation:'W/R Correlation',batch:'Batch export',measurement:'Wafer Measurement',lot:'LOT Database',settings:'TNO Configuration'};
 const layers = {fail:'Fail BLK Count',wr:'W/R quadrants',loss:'Fail BLK / Loss',cat:'Cat Wafer Map',repair:'BL=0 Failure Analysis',vmin:'Chip Vmin Map'};
 const tables = {audit:'Missing BLK Address',address:'Fail Address',fbc:'BLK_FBC_Comparison',vmin:'Chip Vmin'};
-const s = {page:'import', files:[], batch:[], measurement:[], measurementFolder:null, config:{}, mode:'FBC0', wt:1, pattern:'', layer:'fail', selected:null, vminJudge:null, block:null, blocks:[], mapStage:'wafer', detailPattern:null, detailChart:'fbc', viewPage:0, dataReturn:{page:'import',top:0}, targetAddress:null, demo:null, report:null, busy:false, last:null, versions:0, gridVersion:0, detailVersion:0, distributionVersion:0, distribution:null, correlationVersion:0, correlationSelection:null, correlationData:null, correlationDetailVersion:0, correlationContext:null};
+const s = {page:'import', files:[], batch:[], measurement:[], config:{}, mode:'FBC0', wt:1, pattern:'', layer:'fail', selected:null, vminJudge:null, block:null, blocks:[], mapStage:'wafer', detailPattern:null, detailChart:'fbc', viewPage:0, dataReturn:{page:'import',top:0}, targetAddress:null, demo:null, report:null, busy:false, last:null, versions:0, gridVersion:0, detailVersion:0, distributionVersion:0, distribution:null, correlationVersion:0, correlationSelection:null, correlationData:null, correlationDetailVersion:0, correlationContext:null};
 const nfmt = new Intl.NumberFormat('en-US');
 const vfmt = v => v == null ? '—' : Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6}) + ' V';
 const vminfmt = (result,value=result?.voltage) => (result?.relation==='>='&&value!=null?'≥ ':'')+vfmt(value);
@@ -99,7 +99,7 @@ function modes() {
 }
 function setBusy(value) {
   s.busy = value;
-  for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config','pick-measurement','measurement-demo','measurement-folder']) $(id).disabled = value;
+  for(const id of ['pick-full','pick-batch','run-full','run-batch','open-export','open-xlsm','demo','save-config','pick-measurement','measurement-demo']) $(id).disabled = value;
   document.querySelectorAll('[data-pattern-export],#correlation-export').forEach(button=>{button.disabled=value;});
   $('lot-import').disabled = value;
   for (const field of document.querySelectorAll('.measurement-config :is(input, select, button, textarea)')) field.disabled = value;
@@ -207,9 +207,11 @@ async function waitJob(kind) {
     if (kind === 'batch') put('batch-results',showPaths(result.output,result.warnings));
     if (kind === 'measurement' && result.output.length) {
       const block = showPaths(result.output,result.warnings);
-      const open = el('button','Open report','secondary');
-      open.onclick = safe(()=>api('measurement-open',{path:result.output[0]}));
-      block.append(open);
+      block.querySelectorAll('li').forEach((row,index)=>{
+        const open = el('button','Open report','secondary');
+        open.onclick = safe(()=>api('measurement-open',{path:result.output[index]}));
+        row.append(open);
+      });
       put('measurement-results',block);
     }
     if (['export','pattern-export'].includes(kind) && result.output.length) notice('Exported '+result.output.join('\n'));
@@ -300,15 +302,9 @@ $('measurement-demo').onclick = safe(async()=>{
   s.measurement = demo.paths;
   renderFiles('measurement');
 });
-$('measurement-folder').onclick = safe(async()=>{
-  const choice = await api('pick',{kind:'folder'});
-  if (!choice.paths.length) return;
-  s.measurementFolder = choice.paths[0];
-  $('measurement-destination').textContent = s.measurementFolder;
-});
 $('run-measurement').onclick = safe(()=>{
   put('measurement-results');
-  return run('measurement',{paths:s.measurement,folder:s.measurementFolder,
+  return run('measurement',{paths:s.measurement,
     ...measurementSettings(),include_plots:$('measurement-plots').checked});
 });
 $('demo').onclick = safe(async ()=>{
@@ -887,8 +883,12 @@ async function exportChartImage(source,label,legend,format) {
     }finally{URL.revokeObjectURL(url);}
   }
   const filename=(label+' '+context).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,150)+'.'+format;
-  const result=await api('save-chart',{format,content,filename});
-  if(!result.cancelled)notice('Exported '+result.path);
+  const scope=source.dataset.lotExport?JSON.parse(source.dataset.lotExport):{};
+  const result=await api('save-chart',{format,content,filename,...scope});
+  if(!result.cancelled){
+    notice('Saved '+result.path);
+    if(scope.lot_key&&s.page==='lot'&&scope.lot_key===lotState.active)await selectLot(scope.lot_key);
+  }
 }
 function chartExportActions(source,label,legend=()=>null) {
   const bar=el('div',null,'chart-export-actions');
@@ -1214,10 +1214,9 @@ function renderCorrelation(data) {
 }
 $('correlation-wt').onchange=safe(refreshCorrelation);
 $('correlation-scope').onchange=safe(refreshCorrelation);
-$('correlation-export').onclick=safe(async()=>{
-  const data=await api('pick',{kind:'folder'});
-  if(data.paths.length)await run('export',{kind:'monitor',folder:data.paths[0],chips:s.correlationSelection?.map(key=>key.split(',').map(Number))});
-});
+$('correlation-export').onclick=safe(()=>run('export',{
+  kind:'monitor',chips:s.correlationSelection?.map(key=>key.split(',').map(Number))
+}));
 
 function combinedAccumulation(details) {
   const names=Object.keys(details.fbc90).filter(name=>['scan','march'].includes(name.toLowerCase()));
@@ -1352,12 +1351,10 @@ function patternCharts(details, initialPattern, showTables) {
     button.disabled = s.busy;
     button.onclick = safe(async()=>{
       const scope = {wt:s.wt,chip:s.selected.split(','),blk:s.block,pattern:activePattern,kind};
-      const {paths} = await api('pick',{kind:'folder'});
-      if (!paths.length) return;
       exportStatus.hidden = false;
       exportStatus.textContent = 'Exporting '+scope.pattern+'…';
       try {
-        await run('pattern-export',{...scope,folder:paths[0]});
+        await run('pattern-export',scope);
         exportStatus.textContent = s.last.error || s.last.output.join('\n');
       } catch (error) {
         exportStatus.textContent = error.message;
@@ -1567,18 +1564,13 @@ $('open-import').onclick=safe(async()=>{
 $('open-export').onclick=safe(()=>{
   if(!s.report)throw new Error('Import ASC files first.');
   const block=el('div',null,'modal-files');
-  block.append(el('p','The default output folder is the first ASC source folder.'));
+  block.append(el('p','Reports are saved automatically in Lot_Data under this LOT.'));
   if (s.selected) block.append(el('p','The full Excel BLK matrix uses X'+selection().x+' Y'+selection().y+'.'));
-  let folder='';
-  const path=el('p','Use the ASC source folder','modal-path');
-  const picker=el('button','Select output folder','secondary');
-  picker.onclick=safe(async()=>{const data=await api('pick',{kind:'folder'});if(data.paths.length){folder=data.paths[0];path.textContent=folder;}});
-  block.append(picker,path);
   const modes={full:'Full Excel report (original layout)',address:'Fail Address Excel',fbc:'FBC Excel',cat:'Cat Map Excel',ppt:'Wafer Maps PowerPoint · 37 cm'};
   for(const [kind,label] of Object.entries(modes)){
     if(s.report.source_mode!=='full' && ![s.report.source_mode,'cat'].includes(kind))continue;
     const button=el('button',label,'secondary');
-    button.onclick=safe(()=>{$('modal').close();return run('export',{kind,folder,chip:s.selected?.split(',')});});
+    button.onclick=safe(()=>{$('modal').close();return run('export',{kind,chip:s.selected?.split(',')});});
     block.append(button);
   }
   modal('Export Report',block);
