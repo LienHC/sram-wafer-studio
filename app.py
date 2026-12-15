@@ -555,7 +555,7 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        if sys.stderr is not None:
+        if "--desktop-launch" not in sys.argv and sys.stderr is not None:
             raise
         from ctypes import windll
 

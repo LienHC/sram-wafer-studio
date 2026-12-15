@@ -17,7 +17,7 @@ if errorlevel 1 (
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt
   if errorlevel 1 goto failed
 )
-"%SRAM_PY%" -c "from pathlib import Path; import subprocess, sys; subprocess.Popen([str(Path(sys.executable).with_name('pythonw.exe')), 'app.py'])"
+"%SRAM_PY%" -c "import subprocess, sys; subprocess.Popen([sys.executable, 'app.py', '--desktop-launch'], creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
 if errorlevel 1 goto failed
 exit /b 0
 :failed
